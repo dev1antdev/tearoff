@@ -20,6 +20,7 @@ export function exposeInMainWorld() {
   const appUpdatesBridge: AppUpdatesBridge = {
     status: () => ipcRenderer.invoke('appUpdate:status'),
     restart: () => ipcRenderer.invoke('appUpdate:restart'),
+    dismiss: () => ipcRenderer.invoke('appUpdate:dismiss'),
   };
   contextBridge.exposeInMainWorld('appUpdatesBridge', appUpdatesBridge);
 

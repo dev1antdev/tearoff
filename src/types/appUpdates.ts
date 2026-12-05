@@ -11,6 +11,8 @@ export interface AppUpdateStatus {
   ready: boolean;
   /** The version the update feed named, when it named one. */
   version?: string;
+  /** True when the user has put the notice away for this version. */
+  dismissed: boolean;
 }
 
 export interface AppUpdatesBridge {
@@ -18,4 +20,6 @@ export interface AppUpdatesBridge {
   status(): Promise<AppUpdateStatus>;
   /** Quits and installs the downloaded update. Does nothing when none is ready. */
   restart(): Promise<void>;
+  /** Hides the notice until a different version is downloaded. */
+  dismiss(): Promise<void>;
 }

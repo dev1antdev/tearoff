@@ -18,8 +18,9 @@ type Story = StoryObj<typeof meta>;
 
 const waiting = (version: string): AppUpdatesBridge => {
   window.appUpdatesBridge = {
-    status: async () => ({ ready: true, version }),
+    status: async () => ({ ready: true, version, dismissed: false }),
     restart: async () => undefined,
+    dismiss: async () => undefined,
   };
   return window.appUpdatesBridge;
 };
@@ -37,8 +38,9 @@ export const NoUpdate: Story = {
   decorators: [
     (Story) => {
       window.appUpdatesBridge = {
-        status: async () => ({ ready: false }),
+        status: async () => ({ ready: false, dismissed: false }),
         restart: async () => undefined,
+        dismiss: async () => undefined,
       };
       return <Story />;
     },

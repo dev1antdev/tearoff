@@ -7,13 +7,17 @@ vi.mock('@irdashies/utils/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-const bridge = (
-  overrides: Partial<AppUpdatesBridge> = {}
-): AppUpdatesBridge => ({
-  status: vi.fn().mockResolvedValue({ ready: true, version: '2.6.0' }),
-  restart: vi.fn().mockResolvedValue(undefined),
-  ...overrides,
-});
+const bridge = (overrides: Partial<AppUpdatesBridge> = {}): AppUpdatesBridge =>
+  Object.assign(
+    {
+      status: vi
+        .fn()
+        .mockResolvedValue({ ready: true, version: '2.6.0', dismissed: false }),
+      restart: vi.fn().mockResolvedValue(undefined),
+      dismiss: vi.fn().mockResolvedValue(undefined),
+    },
+    overrides
+  );
 
 describe('AppUpdateNotice', () => {
   beforeEach(() => {
@@ -23,7 +27,7 @@ describe('AppUpdateNotice', () => {
 
   it('shows nothing when no update is waiting', async () => {
     window.appUpdatesBridge = bridge({
-      status: vi.fn().mockResolvedValue({ ready: false }),
+      status: vi.fn().mockResolvedValue({ ready: false, dismissed: false }),
     });
 
     render(<AppUpdateNotice />);
@@ -56,8 +60,9 @@ describe('AppUpdateNotice', () => {
     expect(restart).toHaveBeenCalledOnce();
   });
 
-  it('hides the notice for the rest of the session after Later', async () => {
-    window.appUpdatesBridge = bridge();
+  it('hides the notice for this version after Later, and remembers it outside the window', async () => {
+    const dismiss = vi.fn().mockResolvedValue(undefined);
+    window.appUpdatesBridge = bridge({ dismiss });
 
     render(<AppUpdateNotice />);
 
@@ -67,9 +72,24 @@ describe('AppUpdateNotice', () => {
     });
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(sessionStorage.getItem('tearoff.appUpdateNoticeDismissed')).toBe(
-      'true'
+    // Kept by the main process, so reopening Settings does not bring it back.
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('stays hidden when the main process says it was dismissed', async () => {
+    window.appUpdatesBridge = bridge({
+      status: vi
+        .fn()
+        .mockResolvedValue({ ready: true, version: '2.6.0', dismissed: true }),
+    });
+
+    render(<AppUpdateNotice />);
+
+    await waitFor(() =>
+      expect(window.appUpdatesBridge?.status).toHaveBeenCalledOnce()
     );
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('says so when the restart fails', async () => {
