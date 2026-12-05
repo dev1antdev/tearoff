@@ -143,6 +143,11 @@ export class StandingsProcessor implements TelemetryProcessor<StandingsSnapshot>
     copyNumberArray(frame, 'CarIdxLap', this.latest.carIdxLap);
     copyNumberArray(
       frame,
+      'CarIdxLapCompleted',
+      this.latest.carIdxLapCompleted
+    );
+    copyNumberArray(
+      frame,
       'CarIdxTrackSurface',
       this.latest.carIdxTrackSurface
     );
@@ -375,6 +380,7 @@ export class StandingsProcessor implements TelemetryProcessor<StandingsSnapshot>
     this.latest.carIdxEstTime.length = 0;
     this.latest.carIdxOnPitRoad.length = 0;
     this.latest.carIdxLap.length = 0;
+    this.latest.carIdxLapCompleted.length = 0;
     this.latest.carIdxLapDistPct.length = 0;
     this.latest.carIdxTrackSurface.length = 0;
     this.latest.carIdxTireCompound.length = 0;
@@ -416,6 +422,7 @@ export class StandingsProcessor implements TelemetryProcessor<StandingsSnapshot>
       carIdxEstTime: [],
       carIdxOnPitRoad: [],
       carIdxLap: [],
+      carIdxLapCompleted: [],
       carIdxLapDistPct: [],
       carIdxTrackSurface: [],
       carIdxTireCompound: [],

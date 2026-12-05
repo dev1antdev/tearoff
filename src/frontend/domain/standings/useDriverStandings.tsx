@@ -50,6 +50,13 @@ export const shouldCalculateIRatingChange = (
  * The Standings widget's rows: every driver with position, gaps, lap times
  * and car state, grouped by class and trimmed to the widget's settings.
  */
+const hasLiveOrder = (positions: Record<number, number>): boolean => {
+  for (const carIdx in positions) {
+    if (positions[carIdx] > 0) return true;
+  }
+  return false;
+};
+
 export const useDriverStandings = (
   settings?: StandingsWidgetSettings['config'],
   options?: { showAll?: boolean; livePositions?: boolean }
@@ -105,6 +112,8 @@ export const useDriverStandings = (
   const carIdxEstTime = standingsSnapshot?.carIdxEstTime ?? EMPTY_NUMBERS;
   const carIdxOnPitRoad = standingsSnapshot?.carIdxOnPitRoad ?? EMPTY_BOOLEANS;
   const carIdxLap = standingsSnapshot?.carIdxLap ?? EMPTY_NUMBERS;
+  const carIdxLapCompleted =
+    standingsSnapshot?.carIdxLapCompleted ?? EMPTY_NUMBERS;
   const carIdxLapDistPct = standingsSnapshot?.carIdxLapDistPct ?? EMPTY_NUMBERS;
   const carIdxTrackSurface = (standingsSnapshot?.carIdxTrackSurface ??
     EMPTY_TRACK_LOCATIONS) as TrackLocation[];
@@ -251,13 +260,18 @@ export const useDriverStandings = (
               )
             : iratingAugmentedGroupedByClass;
 
-        // Intervals always use class-leader gaps, regardless of displayed reference.
         const intervalAugmentedGroupedByClass = intervalEnabled
-          ? augmentStandingsWithInterval(
-              gapAugmentedGroupedByClass,
-              carIdxLap,
-              carIdxLapDistPct,
-              intervalDisplayMode === 'laps'
+          ? perfMetrics.measure('standingsIntervals', () =>
+              augmentStandingsWithInterval(
+                gapAugmentedGroupedByClass,
+                carIdxLap,
+                carIdxLapDistPct,
+                intervalDisplayMode === 'laps',
+                useLivePositionStandings && hasLiveOrder(driverLivePositions)
+                  ? carIdxOnPitRoad
+                  : undefined,
+                carIdxLapCompleted
+              )
             )
           : gapAugmentedGroupedByClass;
 
@@ -345,6 +359,7 @@ export const useDriverStandings = (
       intervalEnabled,
       intervalDisplayMode,
       carIdxLap,
+      carIdxLapCompleted,
       carIdxLapDistPct,
       carIdxEstTime,
       driverClass,

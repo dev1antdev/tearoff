@@ -761,6 +761,7 @@ export interface StandingsSnapshot {
   carIdxEstTime: number[];
   carIdxOnPitRoad: boolean[];
   carIdxLap: number[];
+  carIdxLapCompleted: number[];
   carIdxLapDistPct: number[];
   carIdxTrackSurface: number[];
   carIdxTireCompound: number[];
