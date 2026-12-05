@@ -125,6 +125,13 @@ interface ProcessorHostOptions {
    * every Electron composition point passes the real logger.
    */
   logError?: (message: string, error: unknown) => void;
+  /**
+   * How long a processor kept alive while nothing subscribes may stay idle
+   * before its work stops. Long enough to cover a profile switch replacing
+   * the windows, short enough that an overlay configured with no widgets does
+   * not process telemetry forever. Defaults to a minute.
+   */
+  keptIdleMs?: number;
 }
 
 /** iRacing's SessionTick counts simulation ticks, 60 per second. */
@@ -240,6 +247,13 @@ export class ProcessorHost {
   private readonly firstPublishLogged = new Set<ProcessorChannel>();
   /** Channels whose first populated publish has been logged. Debug aid only. */
   private readonly firstPopulatedPublishLogged = new Set<ProcessorChannel>();
+  /** Channels kept alive with nothing subscribed, past the grace period. */
+  private readonly idleChannels = new Set<ProcessorChannel>();
+  private readonly idleTimers = new Map<
+    ProcessorChannel,
+    ReturnType<typeof setTimeout>
+  >();
+  private readonly keptIdleMs: number;
   private readonly disconnects: (() => void)[] = [];
   private latestSession?: { data: Session; sessionNum?: number };
   private sourceReplay?: boolean;
@@ -251,6 +265,7 @@ export class ProcessorHost {
     this.aggregateReplay = options.aggregateReplay ?? false;
     this.frameClock = options.frameClock ?? iracingFrameClock;
     this.logError = options.logError ?? (() => undefined);
+    this.keptIdleMs = options.keptIdleMs ?? 60_000;
 
     const definitions = this.sortDefinitions(options.definitions);
     this.states = definitions.map((definition) => ({
@@ -373,6 +388,7 @@ export class ProcessorHost {
     }
     for (const disconnect of this.disconnects) disconnect();
     this.disconnects.length = 0;
+    this.clearIdle();
     this.directDemand.clear();
     this.activeDemand.clear();
     this.activeCounts.clear();
@@ -402,7 +418,22 @@ export class ProcessorHost {
         include(definition.channel);
       }
     }
-    this.activeDemand = desired;
+    // A channel nobody subscribes to any more has a grace period to be needed
+    // again (a window swapping out and back). Past it, the processor keeps its
+    // state but stops receiving frames, so an overlay with no widgets does no
+    // telemetry work at all.
+    for (const channel of desired) {
+      if (this.directDemand.has(channel)) this.cancelIdle(channel);
+      else this.scheduleIdle(channel);
+    }
+    for (const channel of [...this.idleChannels]) {
+      if (!desired.has(channel) || this.directDemand.has(channel)) {
+        this.idleChannels.delete(channel);
+      }
+    }
+    this.activeDemand = new Set(
+      [...desired].filter((channel) => !this.idleChannels.has(channel))
+    );
 
     for (const state of [...this.states].reverse()) {
       if (state.processor && !desired.has(state.definition.channel)) {
@@ -420,6 +451,39 @@ export class ProcessorHost {
         this.activate(state);
       }
     }
+  }
+
+  private scheduleIdle(channel: ProcessorChannel): void {
+    if (this.idleChannels.has(channel) || this.idleTimers.has(channel)) return;
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(channel);
+      if (this.disposed || this.directDemand.has(channel)) return;
+      this.idleChannels.add(channel);
+      this.activeDemand.delete(channel);
+      const state = this.statesByChannel.get(channel);
+      if (!state) return;
+      // No stale reading for whoever subscribes next: the first frame after
+      // the grace publishes what is true then.
+      state.lastPublishedToken = undefined;
+      this.bus.clearSnapshot(channel);
+    }, this.keptIdleMs);
+    timer.unref?.();
+    this.idleTimers.set(channel, timer);
+  }
+
+  private cancelIdle(channel: ProcessorChannel): void {
+    const timer = this.idleTimers.get(channel);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.idleTimers.delete(channel);
+    }
+    this.idleChannels.delete(channel);
+  }
+
+  private clearIdle(): void {
+    for (const timer of this.idleTimers.values()) clearTimeout(timer);
+    this.idleTimers.clear();
+    this.idleChannels.clear();
   }
 
   private activate(state: RuntimeState): void {
