@@ -116,6 +116,10 @@ export const LMU_SUPPORTED_WIDGETS: readonly string[] = [
   // percent of virtual energy for a car that runs on it, litres otherwise.
   'fuelsaver',
   'garagecover',
+  // Neither reads sim data: Heart Rate embeds the HypeRate page, and
+  // Stream Chat shows the app's own Twitch and YouTube chat, so LMU has
+  // nothing it cannot supply.
+  'heartrate',
   // The battery charge and the motor's state from LMU's telemetry block. It
   // draws nothing for a car that shows neither, which is most of them.
   'hybrid',
@@ -170,6 +174,7 @@ export const LMU_SUPPORTED_WIDGETS: readonly string[] = [
   // stop that ended each. Under iRacing the same widget has no energy, no
   // discs and no wear on track.
   'stinthistory',
+  'streamchat',
   // The machine's and Tearoff's own CPU and memory, which come from the
   // operating system. LMU publishes no frame rate and no CPU or GPU meters,
   // so the widget leaves its Sim row out here.
@@ -257,12 +262,10 @@ export const LMU_DISABLED_WIDGETS: readonly string[] = [
   'broadcastticker',
   'broadcastweather',
   'gantry',
-  'heartrate',
   'radar',
   // Race plans name drivers by iRacing customer id.
   'stintplan',
   'strategytimeline',
-  'streamchat',
   // LMU simulates no wind: its wind vector is always zero.
   'wind',
 ];
@@ -295,7 +298,7 @@ export const DEFAULT_SIM_WIDGET_SUPPORT: SimWidgetSupportConfig = {
  * it did, which costs a user their hand edits once per change and is why the
  * number is bumped only for a real one.
  */
-export const SIM_WIDGET_SUPPORT_VERSION = 17;
+export const SIM_WIDGET_SUPPORT_VERSION = 18;
 
 /**
  * Whether a widget is unavailable under the running sim.
