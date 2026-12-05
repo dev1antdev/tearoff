@@ -327,9 +327,9 @@ export const FuelCalculatorDisplay = ({
       const isHorizontalBox = node.direction === 'row';
       return (
         <div
-          className={`flex-1 flex flex-col w-full ${inCard ? '' : cardClass}`}
+          className={`flex flex-col w-full min-w-0 ${inCard ? '' : cardClass}`}
           style={{
-            flexGrow: node.weight || 1,
+            flex: `${node.weight || 1} 1 0%`,
             ...(inCard ? undefined : cardStyle),
           }}
         >
@@ -369,7 +369,8 @@ export const FuelCalculatorDisplay = ({
       return (
         <div
           data-panel-stack={inCard ? undefined : true}
-          className="flex flex-1 flex-col gap-1 h-full"
+          className={`flex gap-1 min-w-0 ${node.direction === 'row' ? 'flex-row items-center' : 'flex-col'} h-full`}
+          style={{ flex: `${node.weight || 1} 1 0%` }}
         >
           {node.children?.map((child: LayoutNode) => (
             <RecursiveWidgetRenderer
