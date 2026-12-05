@@ -107,6 +107,7 @@ export interface SessionBarConfig {
     sunPhaseInGameTime?: boolean;
   };
   trackWetness: { enabled: boolean };
+  trackState?: { enabled: boolean };
   precipitation?: { enabled: boolean };
   humidity?: { enabled: boolean };
   airTemperature: { enabled: boolean; unit: TemperatureUnit };

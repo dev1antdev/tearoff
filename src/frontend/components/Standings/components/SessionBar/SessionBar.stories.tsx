@@ -22,6 +22,12 @@ export default {
       </>
     ),
     TelemetryDecorator(),
+    (Story: ComponentType) => (
+      <>
+        <SessionTimingStoreUpdater enabled={true} />
+        <Story />
+      </>
+    ),
     ChannelSnapshotDecorator({
       'session-bar.snapshot': {
         sessionName: 'Race',
@@ -166,6 +172,16 @@ export const LapTimesWithOtherItems: Story = {
 export const Footer: Story = {
   args: {
     settings: standingsDefaults.footerBar,
+    position: 'footer',
+  },
+};
+
+export const FooterWithTrackState: Story = {
+  args: {
+    settings: {
+      ...standingsDefaults.footerBar,
+      trackState: { enabled: true },
+    },
     position: 'footer',
   },
 };
