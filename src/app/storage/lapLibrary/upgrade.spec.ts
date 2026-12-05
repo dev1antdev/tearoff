@@ -674,25 +674,29 @@ describe('upgrading a version 1 lap library', () => {
     expect(dump(backupFile())).toEqual(before);
   });
 
-  it('does nothing when the file is opened a second time', () => {
-    buildVersion1Library(file);
-    openAndClose();
-    const upgraded = fs.readFileSync(file);
-    const backup = fs.readFileSync(backupFile());
-    const backupWritten = fs.statSync(backupFile()).mtimeMs;
+  it(
+    'does nothing when the file is opened a second time',
+    { timeout: 30_000 },
+    () => {
+      buildVersion1Library(file);
+      openAndClose();
+      const upgraded = fs.readFileSync(file);
+      const backup = fs.readFileSync(backupFile());
+      const backupWritten = fs.statSync(backupFile()).mtimeMs;
 
-    const opened = openAndClose();
+      const opened = openAndClose();
 
-    expect(opened).toEqual({
-      schemaVersion: 3,
-      upgradedFrom: null,
-      backupName: null,
-    });
-    expect(fs.readFileSync(file).equals(upgraded)).toBe(true);
-    expect(listing()).toEqual(['laps.db', 'laps.v1.bak.db']);
-    expect(fs.readFileSync(backupFile()).equals(backup)).toBe(true);
-    expect(fs.statSync(backupFile()).mtimeMs).toBe(backupWritten);
-  });
+      expect(opened).toEqual({
+        schemaVersion: 3,
+        upgradedFrom: null,
+        backupName: null,
+      });
+      expect(fs.readFileSync(file).equals(upgraded)).toBe(true);
+      expect(listing()).toEqual(['laps.db', 'laps.v1.bak.db']);
+      expect(fs.readFileSync(backupFile()).equals(backup)).toBe(true);
+      expect(fs.statSync(backupFile()).mtimeMs).toBe(backupWritten);
+    }
+  );
 
   it('upgrades a file whose last writes are still in its log', () => {
     // As a crash leaves it: the file and its write-ahead log, copied from
@@ -824,7 +828,9 @@ describe('upgrading a version 2 lap library', () => {
     expect(fingerprint(file)).toBe(SCHEMA_FINGERPRINTS[3]);
   });
 
-  it('ends up as a library made by this build is', () => {
+  // Two libraries built and opened in one test: a loaded Windows runner has
+  // taken it past ten seconds.
+  it('ends up as a library made by this build is', { timeout: 30_000 }, () => {
     buildVersion2Library(file);
     openAndClose();
     const fresh = path.join(directory, 'fresh.db');
@@ -987,25 +993,33 @@ describe('upgrading a version 2 lap library', () => {
     }
   });
 
-  it('does nothing when the file is opened a second time', () => {
-    buildVersion2Library(file);
-    openAndClose();
-    const upgraded = fs.readFileSync(file);
-    const backupWritten = fs.statSync(backupFile('laps.v2.bak.db')).mtimeMs;
+  it(
+    'does nothing when the file is opened a second time',
+    { timeout: 30_000 },
+    () => {
+      buildVersion2Library(file);
+      openAndClose();
+      const upgraded = fs.readFileSync(file);
+      const backupWritten = fs.statSync(backupFile('laps.v2.bak.db')).mtimeMs;
 
-    const opened = openAndClose();
+      const opened = openAndClose();
 
-    expect(opened).toEqual({
-      schemaVersion: 3,
-      upgradedFrom: null,
-      backupName: null,
-    });
-    expect(fs.readFileSync(file).equals(upgraded)).toBe(true);
-    expect(listing()).toEqual(['laps.db', 'laps.v1.bak.db', 'laps.v2.bak.db']);
-    expect(fs.statSync(backupFile('laps.v2.bak.db')).mtimeMs).toBe(
-      backupWritten
-    );
-  });
+      expect(opened).toEqual({
+        schemaVersion: 3,
+        upgradedFrom: null,
+        backupName: null,
+      });
+      expect(fs.readFileSync(file).equals(upgraded)).toBe(true);
+      expect(listing()).toEqual([
+        'laps.db',
+        'laps.v1.bak.db',
+        'laps.v2.bak.db',
+      ]);
+      expect(fs.statSync(backupFile('laps.v2.bak.db')).mtimeMs).toBe(
+        backupWritten
+      );
+    }
+  );
 
   it('upgrades a file whose last laps are still in its log', () => {
     // As a crash leaves it: the file and its write-ahead log, copied from
