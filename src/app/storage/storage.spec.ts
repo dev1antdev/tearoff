@@ -132,4 +132,54 @@ describe('storage', () => {
       );
     });
   });
+
+  describe('a file cut short by a crash', () => {
+    it('is written through a temporary file that does not outlive the write', () => {
+      const file = nextFile();
+
+      writeData('key', { a: 1 }, file);
+
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+        key: { a: 1 },
+      });
+      expect(
+        fs.readdirSync(testDir).filter((name) => name.includes('.tmp'))
+      ).toHaveLength(0);
+    });
+
+    it('keeps the previous contents beside it before replacing them', () => {
+      const file = nextFile();
+      writeData('key', 1, file);
+
+      writeData('key', 2, file);
+
+      expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+        key: 1,
+      });
+    });
+
+    it('is restored from the last copy that still parsed', () => {
+      const file = nextFile();
+      fs.writeFileSync(file, '{"dashboards":');
+      fs.writeFileSync(
+        `${file}.bak`,
+        JSON.stringify({ dashboards: { race: [] } })
+      );
+
+      expect(readData('dashboards', file)).toEqual({ race: [] });
+      // The broken file is repaired, so the next save starts from the data
+      // the user had rather than from what the backup happened to hold.
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('is not invented from a stale backup when it was deliberately removed', () => {
+      const file = nextFile();
+      fs.writeFileSync(`${file}.bak`, JSON.stringify({ dashboards: 'old' }));
+
+      expect(readData('dashboards', file)).toBeUndefined();
+    });
+  });
 });
