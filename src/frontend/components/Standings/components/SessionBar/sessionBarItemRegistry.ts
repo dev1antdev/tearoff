@@ -23,6 +23,7 @@ import { ManufacturerPositionItem } from './components/ManufacturerPositionItem/
 import { ClassRankItem } from './components/ClassRankItem/ClassRankItem';
 import { PositionItem } from './components/PositionItem/PositionItem';
 import { PositionChangeItem } from './components/PositionChangeItem/PositionChangeItem';
+import { StrengthOfFieldItem } from './components/StrengthOfFieldItem/StrengthOfFieldItem';
 import { TopSpeedItem } from './components/TopSpeedItem/TopSpeedItem';
 import { isSessionBarItemKey } from './sessionBarItemTypes';
 import type {
@@ -56,6 +57,7 @@ export const SESSION_BAR_ITEM_COMPONENTS: Record<
   classRank: ClassRankItem,
   position: PositionItem,
   positionChange: PositionChangeItem,
+  strengthOfField: StrengthOfFieldItem,
   topSpeed: TopSpeedItem,
   trackLimits: TrackLimitsItem,
 };
@@ -88,6 +90,7 @@ const DEFAULT_ENABLED: Record<
   classRank: () => false,
   position: () => false,
   positionChange: () => false,
+  strengthOfField: () => false,
   topSpeed: () => false,
   // Only LMU reports these, and the item renders nothing without them --
   // so defaulting on would cost an iRacing user nothing but is still a

@@ -1,4 +1,5 @@
 import { Meta, StoryObj } from '@storybook/react-vite';
+import { expect } from 'storybook/test';
 import { Relative } from './Relative';
 import {
   TelemetryDecorator,
@@ -513,6 +514,35 @@ export const MultiClassPCCWithClio: Story = {
       },
     }),
   ],
+};
+
+const strengthOfFieldCapture = '/test-data/1767346240219';
+
+export const StrengthOfField: StoryObj<{ showStrengthOfField: boolean }> = {
+  args: { showStrengthOfField: true },
+  argTypes: { showStrengthOfField: { control: 'boolean' } },
+  decorators: [
+    CaptureChannelDecorator(strengthOfFieldCapture),
+    (Story, context) =>
+      TelemetryDecoratorWithConfig(strengthOfFieldCapture, {
+        relative: {
+          headerBar: {
+            ...getWidgetDefaultConfig('relative').headerBar,
+            strengthOfField: {
+              enabled: context.args.showStrengthOfField === true,
+            },
+          },
+          footerBar: { enabled: true },
+        },
+      })(Story, context),
+  ],
+  play: async ({ args, canvas }) => {
+    if (args.showStrengthOfField) {
+      await expect(
+        await canvas.findByTitle('Strength of Field')
+      ).toHaveTextContent('1353');
+    }
+  },
 };
 
 export const SupercarsRace: Story = {

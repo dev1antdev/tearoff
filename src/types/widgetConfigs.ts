@@ -124,6 +124,7 @@ export interface SessionBarConfig {
     hideIfSingleDriver?: boolean;
   };
   classRank?: { enabled: boolean };
+  strengthOfField?: { enabled: boolean };
   /** Overall place against the field: "P26/38". */
   position?: { enabled: boolean };
   /** Places gained or lost since the grid. Race only. */
