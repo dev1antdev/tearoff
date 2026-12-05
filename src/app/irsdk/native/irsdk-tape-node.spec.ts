@@ -433,6 +433,32 @@ describe('tape-backed native SDK', () => {
     }
   });
 
+  it('reuses one telemetry frame between reads and refreshes it in place', async () => {
+    await writeFile(tapePath, createTapeFixture());
+
+    process.env.IRDASHIES_TELEMETRY_REPLAY = tapePath;
+    process.env.IRDASHIES_TELEMETRY_REPLAY_LOOP = '1';
+
+    const sdk = new (loadAddon().iRacingSdkNode)();
+    try {
+      expect(sdk.startSDK()).toBe(true);
+      expect(sdk.waitForData(20)).toBe(true);
+      const first = sdk.getTelemetryData();
+      const speedValue = first.Speed.value;
+
+      expect(sdk.waitForData(20)).toBe(true);
+      const second = sdk.getTelemetryData();
+
+      // The frame object and its buffers are built once and rewritten in
+      // place, so a widget's cached view of them stays the current one.
+      expect(second).toBe(first);
+      expect(second.Speed.value).toBe(speedValue);
+      expect(floatValue(second.Speed.value)).toBeGreaterThanOrEqual(50);
+    } finally {
+      sdk.stopSDK();
+    }
+  });
+
   it('reports a disconnect before looping at physical end-of-file', async () => {
     await writeFile(tapePath, createTapeFixture({ includeEndRecord: false }));
 
