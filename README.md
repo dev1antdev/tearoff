@@ -18,6 +18,7 @@ Install the Windows .exe and run it. The build is not code signed, so Windows Sm
 
 - [Introduction](#introduction)
 - [Supported simulators](#supported-simulators)
+- [Driver names in other scripts](#driver-names-in-other-scripts)
 - [Available overlays](#available-overlays)
 - [Prerequisites](#prerequisites-for-development)
 - [Installation](#installation-for-development)
@@ -59,6 +60,16 @@ Choose **Auto**, **iRacing**, or **Le Mans Ultimate** in **Settings > General > 
 - Lap positions are estimated between updates; cars without full telemetry may update in larger steps. Automatic units are metric, and Pitlane Helper currently uses a fixed 60 km/h pit limit.
 - Virtual energy: Hypercar, LMDh and LMGT3 cars run on virtual energy, LMP2 and LMP3 on fuel. The optional **VE** column in Standings and Relative shows what each car has left to run on, with a pump icon marking a figure that is fuel. The Fuel Level item shows your virtual energy ahead of the litres, and Pitlane Helper shows what the next stop is set to put in. Fuel Calculator counts a car on virtual energy in percent of its energy and a fuel-limited car in litres; see [Fuel Calculator](#fuel-calculator).
 - LMU in-game replays do not yet have iRacing's replay-aware handling. LMU session recording and playback tools are development tools.
+
+### Driver names in other scripts
+
+iRacing sends the session's text in Windows-1252 unless UTF-8 is enabled, so driver and team names in Cyrillic, Greek, Japanese and other scripts reach the app as question marks or mojibake before Tearoff can read them. Tearoff already decodes UTF-8 session text; the simulator just has to send it.
+
+1. Close iRacing.
+2. In `Documents\iRacing\app.ini`, under `[Misc]`, set `irsdkUTF8SessionStr=1`.
+3. Start iRacing again.
+
+Driver names then show as entered in Standings, Relative and the other widgets that read them. This is an iRacing setting only: Le Mans Ultimate's bridge carries names itself and needs no change.
 
 ## Available overlays
 
