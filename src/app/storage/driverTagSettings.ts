@@ -7,6 +7,8 @@ import {
 import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeJsonFile } from './storage';
+import logger from '../logger';
 
 const getFilePath = () =>
   path.join(app.getPath('userData'), 'driver-tags.json');
@@ -135,16 +137,36 @@ const readLegacyConfig = (): DriverTagSettings | undefined => {
   }
 };
 
+const readBackup = (): DriverTagSettings | undefined => {
+  try {
+    return normalizeDriverTagSettings(
+      JSON.parse(fs.readFileSync(`${getFilePath()}.bak`, 'utf8'))
+    );
+  } catch {
+    return undefined;
+  }
+};
+
 export const getDriverTagSettings = (): DriverTagSettings | undefined => {
   try {
     return normalizeDriverTagSettings(
       JSON.parse(fs.readFileSync(getFilePath(), 'utf8'))
     );
   } catch {
+    // A file cut short by a crash is not an empty list of tags: the previous
+    // copy beside it is what the user had.
+    const recovered = readBackup();
+    if (recovered) {
+      logger.warn(
+        'driver-tags.json could not be read: restored the last good copy'
+      );
+      writeJsonFile(getFilePath(), recovered);
+      return recovered;
+    }
     return readLegacyConfig();
   }
 };
 
 export const saveDriverTagSettings = (settings: DriverTagSettings): void => {
-  fs.writeFileSync(getFilePath(), JSON.stringify(settings));
+  writeJsonFile(getFilePath(), settings);
 };
