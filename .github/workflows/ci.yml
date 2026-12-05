@@ -77,6 +77,39 @@ jobs:
         if: steps.cache-deps.outputs.cache-hit != 'true'
         run: npm ci
 
+      - name: Cache recorded sessions
+        if: matrix.check.name == 'Tests'
+        id: cache-tapes
+        uses: actions/cache@v5
+        with:
+          path: test-data/telemetry
+          # The pointer files name the object, so this key changes with the
+          # recording and not with the checkout.
+          key: ${{ runner.os }}-tapes-${{ hashFiles('test-data/telemetry/*.irdt', 'test-data/telemetry/*.lmudt') }}
+
+      - name: Pull recorded sessions
+        if: matrix.check.name == 'Tests' && steps.cache-tapes.outputs.cache-hit != 'true'
+        run: git lfs pull --include="test-data/telemetry/*"
+
+      - name: Fail when a recording is still a pointer
+        if: matrix.check.name == 'Tests'
+        shell: bash
+        run: |
+          for file in test-data/telemetry/*.irdt test-data/telemetry/*.lmudt; do
+            [ -e "$file" ] || continue
+            if head -c 200 "$file" | grep -q "git-lfs.github.com/spec"; then
+              echo "$file is a Git LFS pointer: the recorded-session specs would be skipped silently" >&2
+              exit 1
+            fi
+          done
+
+      # Only what ships is gated. The advisories left in the build chain
+      # (appdmg's image-size, tar, cross-spawn under electron-forge) have no
+      # fixed release yet and never reach a packaged app.
+      - name: Audit production dependencies
+        if: matrix.check.name == 'Lint'
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Run ${{ matrix.check.name }}
         run: ${{ matrix.check.command }}
 
@@ -87,9 +120,50 @@ jobs:
           name: coverage-report
           path: coverage
 
+  native:
+    name: Native addons (Windows)
+    ## A pull request that touches native code must compile it for Windows
+    ## before it can merge. The release job builds it too late to catch a
+    ## change that never built.
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        id: setup-node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Cache node_modules and native builds
+        uses: actions/cache@v5
+        id: cache-deps
+        with:
+          path: |
+            node_modules
+            **/node_modules
+            **/*.node
+            **/build/Release
+          key: ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-v2-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/binding.gyp', 'src/app/*/native/**/*.c', 'src/app/*/native/**/*.cc', 'src/app/*/native/**/*.cpp', 'src/app/*/native/**/*.h', 'src/app/*/native/**/*.hpp') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-v2-${{ hashFiles('**/package-lock.json') }}-
+            ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-v2-
+
+      - name: Install dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Build native addons
+        run: npm run irsdk:build
+
   build:
     name: build
-    needs: validation
+    needs: [validation, native]
     if: always()
     runs-on: ubuntu-latest
 
@@ -97,9 +171,16 @@ jobs:
       - name: Confirm validation passed
         env:
           VALIDATION_RESULT: ${{ needs.validation.result }}
+          NATIVE_RESULT: ${{ needs.native.result }}
         run: |
           if [[ "$VALIDATION_RESULT" != "success" ]]; then
             echo "Validation result: $VALIDATION_RESULT" >&2
+            exit 1
+          fi
+          # The native job runs on pull requests only; a push has no result
+          # of its own to wait for.
+          if [[ "$NATIVE_RESULT" != "success" && "$NATIVE_RESULT" != "skipped" ]]; then
+            echo "Native build result: $NATIVE_RESULT" >&2
             exit 1
           fi
 
