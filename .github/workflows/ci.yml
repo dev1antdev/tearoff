@@ -163,11 +163,16 @@ jobs:
 
   build:
     name: build
-    needs: [validation, native]
+    needs: [validation, native, release-gate]
     if: always()
     runs-on: ubuntu-latest
 
     steps:
+      - name: Report the release gate
+        env:
+          SHOULD_RELEASE: ${{ needs.release-gate.outputs.should_release }}
+        run: echo "release-gate should_release=[$SHOULD_RELEASE]"
+
       - name: Confirm validation passed
         env:
           VALIDATION_RESULT: ${{ needs.validation.result }}
@@ -234,7 +239,13 @@ jobs:
   release:
     name: Build and publish Windows artifacts
     needs: [build, release-gate]
-    if: needs.release-gate.outputs.should_release == 'true'
+    ## Either source counts: the gate's own decision for a version bump on
+    ## main, or the explicit input of a manual run, which exists for exactly
+    ## this case. The build gate must have passed either way.
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      (inputs.should_release == true || needs.release-gate.outputs.should_release == 'true')
     runs-on: windows-latest
     permissions:
       contents: write
