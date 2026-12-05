@@ -467,7 +467,15 @@ describe.skipIf(!available)('LMU exports on a recorded race', () => {
     it('reports the surface under each wheel as the sim numbers it', () => {
       // Road, the run-off (4, whether the terrain is dirt or gravel) and
       // kerbs. The four wheels of every frame are counted.
-      expect(tape.surfaces).toEqual({ 0: 57_200, 4: 76, 5: 4440 });
+      //
+      // Whether the first read lands on the recording's first frame or the
+      // second is the machine's timing (see the frame count above), and the
+      // surfaces of that one frame move the road count by four. Anything
+      // larger than a frame is a change in what the wheels report.
+      expect(tape.surfaces[4]).toBe(76);
+      expect(tape.surfaces[5]).toBe(4440);
+      expect(tape.surfaces[0]).toBeGreaterThanOrEqual(57_196);
+      expect(tape.surfaces[0]).toBeLessThanOrEqual(57_204);
     });
 
     it('reports no flat tyre and no lost wheel', () => {

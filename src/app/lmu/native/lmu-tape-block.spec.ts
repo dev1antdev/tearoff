@@ -443,8 +443,26 @@ describe.skipIf(!available)(
         // clock moves, rather than trusting the first read's timing, is what
         // keeps a loaded machine from choosing which frame the read sees.
         expect(tape.firstTwo).toHaveLength(2);
-        expect(tape.firstTwo[0]).toBeCloseTo(139.9125, 3);
-        expect(tape.firstTwo[1]).toBeCloseTo(139.9325, 3);
+        // start() captures the recording's first frame to answer whether the
+        // sim is there, so the probe begins at the first or second one,
+        // depending on whether it comes before that frame's recorded moment.
+        // The recording's own frames are 10 or 20 ms apart, and which of them
+        // a run sees first is the machine's timing, not the recording's. What
+        // must hold is that the pair is at the very beginning, in order, a
+        // recorded frame apart.
+        const start = 139.9125;
+        const firstOffset = tape.firstTwo[0] - start;
+        expect(firstOffset).toBeGreaterThanOrEqual(-0.001);
+        expect(firstOffset).toBeLessThan(0.1);
+        // A whole number of recorded 10 ms steps from the start.
+        const steps = Math.round(firstOffset / 0.01);
+        expect(firstOffset - steps * 0.01).toBeCloseTo(0, 4);
+        // And the next clock is one recorded frame on, 10 or 20 ms.
+        const step = tape.firstTwo[1] - tape.firstTwo[0];
+        expect(
+          Math.abs(step - 0.01) < 1e-4 || Math.abs(step - 0.02) < 1e-4,
+          `first two clocks ${step.toFixed(4)} s apart`
+        ).toBe(true);
         expect(seen('no argument').clock.max).toBeGreaterThan(379);
       });
 
