@@ -181,6 +181,7 @@ export const createProcessorDefinitions = ({
   }),
   defineProcessor({
     channel: 'fuel.projection',
+    retainWhenInactive: true,
     metricsPrefix: 'fuelProjection',
     create: ({ sourceReplay }) => new FuelProjectionProcessor({ sourceReplay }),
   }),
@@ -188,6 +189,9 @@ export const createProcessorDefinitions = ({
     channel: 'lap-times.snapshot',
     // Gantry's last-lap columns need the history built while it was minimised.
     processWhileHidden: true,
+    // A profile switch replaces the windows; the lap history has to outlive
+    // the moment in which nothing is subscribed.
+    processWhileUnsubscribed: true,
     metricsPrefix: 'lapTimes',
     create: () => new LapTimesProcessor(),
   }),
@@ -382,6 +386,8 @@ export const createProcessorDefinitions = ({
     metricsPrefix: 'standings',
     // Retain finish crossings when subscribed overlays are temporarily hidden.
     processWhileHidden: true,
+    // Pit laps and lap counts must survive the window swap of a profile switch.
+    processWhileUnsubscribed: true,
     create: () => new StandingsProcessor(),
   }),
   defineProcessor({
@@ -397,6 +403,9 @@ export const createProcessorDefinitions = ({
   defineProcessor({
     channel: 'session-timing.snapshot',
     dependencies: ['lap-times.snapshot'],
+    // The race clock and its green flag outlive a profile switch too; without
+    // this the session bar rebuilt the remaining time from an average lap.
+    retainWhenInactive: true,
     metricsPrefix: 'sessionTiming',
     create: ({ snapshot }) =>
       new SessionTimingProcessor(
