@@ -82,6 +82,15 @@ export interface ProcessorDefinition<K extends ProcessorChannel> {
    * visible again. Off by default so a hidden window costs nothing.
    */
   readonly processWhileHidden?: boolean;
+  /**
+   * Keep processing frames while nothing subscribes at all, such as during the
+   * moment between a profile switch replacing the overlay windows. A processor
+   * of this kind keeps its state instead of being destroyed when its last
+   * subscriber leaves, and is suspended when the simulator disconnects, so the
+   * work stops with the session it belongs to. Off by default: a channel no
+   * window wants normally costs nothing.
+   */
+  readonly processWhileUnsubscribed?: boolean;
   readonly metricsPrefix: string;
   create(
     context: ProcessorFactoryContext
@@ -371,8 +380,9 @@ export class ProcessorHost {
     this.sourceReplay = undefined;
   }
 
-  private reconcileDemand(): void {
+  private reconcileDemand(keepUnsubscribed = true): void {
     if (this.disposed) return;
+    const previousDemand = this.activeDemand;
     const desired = new Set<ProcessorChannel>();
     const include = (channel: ProcessorChannel): void => {
       if (desired.has(channel)) return;
@@ -383,12 +393,26 @@ export class ProcessorHost {
       }
     };
     for (const channel of this.directDemand) include(channel);
+    for (const { definition, processor } of this.states) {
+      if (
+        keepUnsubscribed &&
+        processor &&
+        definition.processWhileUnsubscribed
+      ) {
+        include(definition.channel);
+      }
+    }
     this.activeDemand = desired;
 
     for (const state of [...this.states].reverse()) {
       if (state.processor && !desired.has(state.definition.channel)) {
-        if (state.definition.retainWhenInactive) this.suspend(state);
-        else this.deactivate(state);
+        if (state.definition.retainWhenInactive) {
+          // A processor nobody has ever wanted starts suspended, not torn
+          // down and built again on the first frame that asks for it.
+          if (previousDemand.has(state.definition.channel)) this.suspend(state);
+        } else {
+          this.deactivate(state);
+        }
       }
     }
     for (const state of this.states) {
@@ -468,6 +492,9 @@ export class ProcessorHost {
       state.tickSchedule = {};
       if (succeeded) this.publishIfChanged(state);
     }
+    // The session this state belongs to is over: a processor kept alive for a
+    // gap between windows must not keep computing for nobody.
+    if (event.type === 'disconnect') this.reconcileDemand(false);
   }
 
   private publishIfChanged(state: RuntimeState, force = false): void {

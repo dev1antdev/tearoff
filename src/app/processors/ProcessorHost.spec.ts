@@ -368,6 +368,67 @@ describe('ProcessorHost', () => {
     expect(secondRenderer.send).toHaveBeenCalledOnce();
   });
 
+  it('keeps a process-while-unsubscribed processor across a gap with no subscribers', () => {
+    const bus = new ChannelBus();
+    const firstRenderer = target(20);
+    bus.subscribe(firstRenderer, 'standings.snapshot');
+    const processor = fakeProcessor('standings.snapshot', 5, (state) => {
+      state.version += 1;
+    });
+    const dispose = vi.fn();
+    Object.assign(processor, { dispose });
+    const host = new ProcessorHost({
+      bus,
+      metrics: metrics(),
+      definitions: [
+        {
+          ...definition('standings.snapshot', () => processor),
+          processWhileUnsubscribed: true,
+        },
+      ],
+    });
+    host.onFrame({} as Telemetry);
+
+    bus.unsubscribe(firstRenderer.id, 'standings.snapshot');
+    host.onFrame({} as Telemetry);
+
+    // Still computing while nothing listens, and never torn down.
+    expect(processor.onFrame).toHaveBeenCalledTimes(2);
+    expect(dispose).not.toHaveBeenCalled();
+
+    const secondRenderer = target(21);
+    bus.subscribe(secondRenderer, 'standings.snapshot');
+    expect(secondRenderer.send).toHaveBeenCalledOnce();
+  });
+
+  it('tears a process-while-unsubscribed processor down when the simulator disconnects', () => {
+    const bus = new ChannelBus();
+    const lifecycle = createSessionLifecycle();
+    const renderer = target(22);
+    bus.subscribe(renderer, 'standings.snapshot');
+    const processor = fakeProcessor('standings.snapshot', 5);
+    const dispose = vi.fn();
+    Object.assign(processor, { dispose });
+    const host = new ProcessorHost({
+      bus,
+      lifecycle,
+      metrics: metrics(),
+      definitions: [
+        {
+          ...definition('standings.snapshot', () => processor),
+          processWhileUnsubscribed: true,
+        },
+      ],
+    });
+    host.onFrame({} as Telemetry);
+    bus.unsubscribe(renderer.id, 'standings.snapshot');
+
+    lifecycle._onDisconnect();
+
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(host.snapshot('standings.snapshot')).toBeUndefined();
+  });
+
   it('disposes a processor it drops for lack of subscribers', () => {
     const bus = new ChannelBus();
     const renderer = target(12);
