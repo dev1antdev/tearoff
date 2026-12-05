@@ -401,6 +401,50 @@ describe('ProcessorHost', () => {
     expect(secondRenderer.send).toHaveBeenCalledOnce();
   });
 
+  it('stops a kept processor after a grace period with no subscribers, and resumes it on demand', () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new ChannelBus();
+      const firstRenderer = target(30);
+      bus.subscribe(firstRenderer, 'standings.snapshot');
+      const processor = fakeProcessor('standings.snapshot', 5);
+      const dispose = vi.fn();
+      Object.assign(processor, { dispose });
+      const host = new ProcessorHost({
+        bus,
+        metrics: metrics(),
+        keptIdleMs: 1000,
+        definitions: [
+          {
+            ...definition('standings.snapshot', () => processor),
+            processWhileUnsubscribed: true,
+          },
+        ],
+      });
+      host.onFrame({} as Telemetry);
+      expect(processor.onFrame).toHaveBeenCalledTimes(1);
+
+      bus.unsubscribe(firstRenderer.id, 'standings.snapshot');
+      host.onFrame({} as Telemetry);
+      // Still within the grace: a window swap must not lose the state.
+      expect(processor.onFrame).toHaveBeenCalledTimes(2);
+
+      vi.advanceTimersByTime(1000);
+      host.onFrame({} as Telemetry);
+      expect(processor.onFrame).toHaveBeenCalledTimes(2);
+      expect(dispose).not.toHaveBeenCalled();
+
+      // A new subscriber gets the current state at once and frames flow again.
+      const secondRenderer = target(31);
+      bus.subscribe(secondRenderer, 'standings.snapshot');
+      expect(secondRenderer.send).toHaveBeenCalledOnce();
+      host.onFrame({} as Telemetry);
+      expect(processor.onFrame).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('tears a process-while-unsubscribed processor down when the simulator disconnects', () => {
     const bus = new ChannelBus();
     const lifecycle = createSessionLifecycle();
