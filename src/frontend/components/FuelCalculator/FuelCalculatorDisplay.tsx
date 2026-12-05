@@ -1,6 +1,7 @@
 import { IconContext } from '@phosphor-icons/react';
 import { OVERLAY_ICONS } from '@irdashies/utils/overlayIcons';
 import { useMemo, useState, useEffect } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   useDashboard,
   useDrivingState,
@@ -47,6 +48,102 @@ const EMPTY_DATA: FuelCalculation = {
   projectedLapUsage: 0,
   maxQualify: null,
   fuelStatus: 'safe',
+};
+
+/**
+ * Draws one node of a Fuel layout and its children.
+ *
+ * Defined here rather than inside the widget on purpose: a component declared
+ * in another component's body is a new type on every render, so React unmounts
+ * and remounts the whole layout whenever the projection updates. This one keeps
+ * its identity, and only its props change.
+ */
+interface FuelLayoutNodeProps {
+  node: LayoutNode;
+  inCard?: boolean;
+  cardClass: string;
+  cardStyle: CSSProperties;
+  renderWidget: (widgetId: string) => ReactNode;
+}
+
+const FuelLayoutNode = ({
+  node,
+  inCard = false,
+  cardClass,
+  cardStyle,
+  renderWidget,
+}: FuelLayoutNodeProps) => {
+  if (!node || !node.type) return null;
+  if (node.type === 'box') {
+    const isHorizontalBox = node.direction === 'row';
+    return (
+      <div
+        className={`flex flex-col w-full min-w-0 ${inCard ? '' : cardClass}`}
+        style={{
+          flex: `${node.weight || 1} 1 0%`,
+          ...(inCard ? undefined : cardStyle),
+        }}
+      >
+        <div
+          className={`flex flex-1 ${isHorizontalBox ? 'flex-row items-center justify-around' : 'flex-col'} w-full`}
+        >
+          {Array.from(new Set(node.widgets || [])).map((widgetId) => (
+            <div
+              key={widgetId}
+              data-widget-id={widgetId}
+              className={`min-w-0 flex flex-col w-full ${isHorizontalBox ? 'flex-1' : 'flex-none'}`}
+            >
+              {renderWidget(widgetId)}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (node.type === 'split' && node.direction === 'row') {
+    const row = (
+      <div className="flex flex-1 flex-row items-center h-full [&>*+*]:border-l [&>*+*]:overlay-divider">
+        {node.children?.map((child: LayoutNode) => (
+          <FuelLayoutNode
+            key={child.id}
+            node={child}
+            inCard
+            cardClass={cardClass}
+            cardStyle={cardStyle}
+            renderWidget={renderWidget}
+          />
+        ))}
+      </div>
+    );
+    return inCard ? (
+      row
+    ) : (
+      <div className={`flex flex-1 w-full ${cardClass}`} style={cardStyle}>
+        {row}
+      </div>
+    );
+  }
+  if (node.type === 'split') {
+    return (
+      <div
+        data-panel-stack={inCard ? undefined : true}
+        className={`flex gap-1 min-w-0 ${node.direction === 'row' ? 'flex-row items-center' : 'flex-col'} h-full`}
+        style={{ flex: `${node.weight || 1} 1 0%` }}
+      >
+        {node.children?.map((child: LayoutNode) => (
+          <FuelLayoutNode
+            key={child.id}
+            node={child}
+            inCard={inCard}
+            cardClass={cardClass}
+            cardStyle={cardStyle}
+            renderWidget={renderWidget}
+          />
+        ))}
+      </div>
+    );
+  }
+  return null;
 };
 
 export const FuelCalculatorDisplay = ({
@@ -315,76 +412,6 @@ export const FuelCalculatorDisplay = ({
     ['--bg-opacity' as string]: `${settings?.background?.opacity ?? 0}%`,
   };
 
-  const RecursiveWidgetRenderer = ({
-    node,
-    inCard = false,
-  }: {
-    node: LayoutNode;
-    inCard?: boolean;
-  }) => {
-    if (!node || !node.type) return null;
-    if (node.type === 'box') {
-      const isHorizontalBox = node.direction === 'row';
-      return (
-        <div
-          className={`flex flex-col w-full min-w-0 ${inCard ? '' : cardClass}`}
-          style={{
-            flex: `${node.weight || 1} 1 0%`,
-            ...(inCard ? undefined : cardStyle),
-          }}
-        >
-          <div
-            className={`flex flex-1 ${isHorizontalBox ? 'flex-row items-center justify-around' : 'flex-col'} w-full`}
-          >
-            {Array.from(new Set(node.widgets || [])).map((widgetId) => (
-              <div
-                key={widgetId}
-                data-widget-id={widgetId}
-                className={`min-w-0 flex flex-col w-full ${isHorizontalBox ? 'flex-1' : 'flex-none'}`}
-              >
-                {renderWidget(widgetId)}
-              </div>
-            ))}
-          </div>
-        </div>
-      );
-    }
-    if (node.type === 'split' && node.direction === 'row') {
-      const row = (
-        <div className="flex flex-1 flex-row items-center h-full [&>*+*]:border-l [&>*+*]:overlay-divider">
-          {node.children?.map((child: LayoutNode) => (
-            <RecursiveWidgetRenderer key={child.id} node={child} inCard />
-          ))}
-        </div>
-      );
-      return inCard ? (
-        row
-      ) : (
-        <div className={`flex flex-1 w-full ${cardClass}`} style={cardStyle}>
-          {row}
-        </div>
-      );
-    }
-    if (node.type === 'split') {
-      return (
-        <div
-          data-panel-stack={inCard ? undefined : true}
-          className={`flex gap-1 min-w-0 ${node.direction === 'row' ? 'flex-row items-center' : 'flex-col'} h-full`}
-          style={{ flex: `${node.weight || 1} 1 0%` }}
-        >
-          {node.children?.map((child: LayoutNode) => (
-            <RecursiveWidgetRenderer
-              key={child.id}
-              node={child}
-              inCard={inCard}
-            />
-          ))}
-        </div>
-      );
-    }
-    return null;
-  };
-
   const currentFuelStatus = displayData.fuelStatus || 'safe';
   const showFuelStatusBorder = settings.showFuelStatusBorder ?? true;
 
@@ -409,7 +436,12 @@ export const FuelCalculatorDisplay = ({
         style={{ outlineColor: borderColorValue }}
       >
         {layoutTree ? (
-          <RecursiveWidgetRenderer node={layoutTree} />
+          <FuelLayoutNode
+            node={layoutTree}
+            cardClass={cardClass}
+            cardStyle={cardStyle}
+            renderWidget={renderWidget}
+          />
         ) : (
           <div className="text-red-400">Layout Error</div>
         )}
