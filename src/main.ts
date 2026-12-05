@@ -193,6 +193,7 @@ import { setupRendererDataSubscriptions } from './app/bridge/rendererDataSubscri
 import { PerfHeapProfiler } from './app/perfHeapProfiler';
 import { createBeforeQuitHandler } from './app/shutdownCoordinator';
 import { monitorDevParent } from './app/devParentMonitor';
+import { createUnhandledErrorHandlers } from './app/unhandledErrors';
 import { flushWindowMovementOnShutdown } from './app/trackWindowMovement';
 
 const safeErrorDetails = (error: unknown) => {
@@ -208,6 +209,14 @@ const safeErrorDetails = (error: unknown) => {
     ...(code ? { code } : {}),
   };
 };
+
+// Before anything can fail asynchronously: an unhandled rejection or an
+// exception in a callback writes to the log and leaves the overlay running,
+// instead of taking the session down with it.
+createUnhandledErrorHandlers({
+  log: (message, error) => log.error(message, error),
+  flush: flushStorageWritesOnShutdown,
+}).install();
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) app.quit();
