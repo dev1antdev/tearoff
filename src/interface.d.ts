@@ -45,6 +45,8 @@ declare global {
     /** Present only in the hidden WebHID host renderer (src/hidHost.ts). */
     gamepadHost?: GamepadHostBridge;
     releaseNotesBridge?: import('./types/releaseNotes').ReleaseNotesBridge;
+    /** Absent outside the Electron preload, e.g. the browser server. */
+    appUpdatesBridge?: import('./types/appUpdates').AppUpdatesBridge;
     chromiumFlagsBridge: ChromiumFlagsBridge;
     raceControlBridge: RaceControlBridge;
     /** Absent outside the Electron preload, e.g. the browser server. */

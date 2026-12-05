@@ -9,6 +9,7 @@ export * from './telemetry';
 export * from './pitLane';
 export * from './fuelCalculatorBridge';
 export * from './strengthOfField';
+export * from './appUpdates';
 export * from './widgetId';
 export * from './referenceLaps';
 export * from './raceControl';

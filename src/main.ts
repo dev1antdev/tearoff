@@ -4,6 +4,10 @@ import { setupWindowVisibilityBridge } from './app/bridge/windowVisibilityBridge
 import { app, autoUpdater, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
 import { setupReleaseNotesBridge } from './app/bridge/releaseNotesBridge';
+import {
+  noteUpdateDownloaded,
+  setupAppUpdateBridge,
+} from './app/bridge/appUpdateBridge';
 import log from './app/logger';
 import {
   iRacingSDKSetup,
@@ -219,7 +223,11 @@ if (started) app.quit();
 // number is not the problem and bumping it would not help; the identity
 // mismatch is. Keep this in step with `name`/`productName` in package.json.
 if (app.getName() === 'tearoff') {
-  updateElectronApp();
+  // A downloaded update is announced in the settings window instead of the
+  // native restart dialog, which could open over the game mid-session.
+  updateElectronApp({
+    onNotifyUser: (info) => noteUpdateDownloaded(info.releaseName),
+  });
 } else {
   log.info(
     `[update] Auto-update disabled for non-official build "${app.getName()}"`
@@ -1054,6 +1062,7 @@ void app.whenReady().then(async () => {
     raceHistory.bridge
   );
 
+  setupAppUpdateBridge();
   ipcMain.handle('getComponentServerPort', () => getComponentServerPort());
   ipcMain.handle('getComponentServerHost', () => getComponentServerHost());
   // The links other devices open carry a key. It is handed to the settings

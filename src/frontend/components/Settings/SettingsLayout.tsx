@@ -1,4 +1,5 @@
 import { StorageStatusNotice } from './StorageStatus/StorageStatusNotice';
+import { AppUpdateNotice } from './AppUpdate/AppUpdateNotice';
 import logo from '../../assets/icons/logo.svg';
 import { useEffect, useRef, useState } from 'react';
 import { LockIcon, PresentationChartIcon } from '@phosphor-icons/react';
@@ -293,6 +294,7 @@ export const SettingsLayout = () => {
           </div>
         </header>
         <StorageStatusNotice />
+        <AppUpdateNotice />
         <div className="flex min-h-0 flex-1">
           {/* Left Column - Widget Menu */}
           <SettingsMenu

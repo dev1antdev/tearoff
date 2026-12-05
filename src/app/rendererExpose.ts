@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AppUpdatesBridge,
   LogBridge,
   LogLevel,
   PitLaneBridge,
@@ -15,6 +16,12 @@ export function exposeInMainWorld() {
   };
 
   contextBridge.exposeInMainWorld('logBridge', logBridge);
+
+  const appUpdatesBridge: AppUpdatesBridge = {
+    status: () => ipcRenderer.invoke('appUpdate:status'),
+    restart: () => ipcRenderer.invoke('appUpdate:restart'),
+  };
+  contextBridge.exposeInMainWorld('appUpdatesBridge', appUpdatesBridge);
 
   contextBridge.exposeInMainWorld('globalKey', {
     // Whether the overlay is drawn at all: off by the shortcut, the tray or
