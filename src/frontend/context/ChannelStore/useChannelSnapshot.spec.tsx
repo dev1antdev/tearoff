@@ -225,6 +225,21 @@ describe('channel snapshot hooks', () => {
     }
   });
 
+  it('draws an empty widget, not a crash, when a reading is asked for without a bridge', () => {
+    // A preview or a page served to a browser has no channel bridge. Asking
+    // for a reading there used to key a WeakMap on `undefined` and throw.
+    const windowBridge = window.channelBridge;
+    Reflect.deleteProperty(window, 'channelBridge');
+    try {
+      const { result } = renderHook(() =>
+        useChannelSelector('radio.snapshot', (snapshot) => snapshot.version)
+      );
+      expect(result.current).toBeUndefined();
+    } finally {
+      if (windowBridge) window.channelBridge = windowBridge;
+    }
+  });
+
   it('holds nothing of the channel while switched off, and what is published once on', () => {
     const source = createBridge();
     const { result, rerender } = renderHook(

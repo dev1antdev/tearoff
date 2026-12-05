@@ -263,18 +263,30 @@ export class ChannelSnapshotStore<K extends ChannelName> {
 
 const storesByBridge = new WeakMap<ChannelBridge, Map<ChannelName, unknown>>();
 
+/**
+ * The bridge a store is keyed by when the caller has none.
+ *
+ * A widget can be drawn where there is no channel bridge: a preview, a
+ * story, a page served to a browser. Nothing can subscribe there, and the
+ * widget has no reading to show -- which is an empty widget, not a crash.
+ * A shared stand-in rather than a thrown error keeps that a quiet empty
+ * state; keying a WeakMap on `undefined` would throw.
+ */
+const noBridge: ChannelBridge = { subscribe: () => () => undefined };
+
 export const getChannelSnapshotStore = <K extends ChannelName>(
   channel: K,
-  bridge: ChannelBridge
+  bridge: ChannelBridge | undefined
 ): ChannelSnapshotStore<K> => {
-  let stores = storesByBridge.get(bridge);
+  const key = bridge ?? noBridge;
+  let stores = storesByBridge.get(key);
   if (!stores) {
     stores = new Map();
-    storesByBridge.set(bridge, stores);
+    storesByBridge.set(key, stores);
   }
   let store = stores.get(channel) as ChannelSnapshotStore<K> | undefined;
   if (!store) {
-    store = new ChannelSnapshotStore(channel, bridge);
+    store = new ChannelSnapshotStore(channel, key);
     stores.set(channel, store);
   }
   return store;
