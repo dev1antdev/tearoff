@@ -154,6 +154,9 @@ export default defineWidgetManifest({
       sessionName: {
         enabled: true,
       },
+      strengthOfField: {
+        enabled: false,
+      },
       sessionTime: {
         enabled: true,
         mode: 'Remaining',
@@ -223,6 +226,7 @@ export default defineWidgetManifest({
       },
       displayOrder: [
         'sessionName',
+        'strengthOfField',
         'sessionTime',
         'sessionLaps',
         'incidentCount',
@@ -321,6 +325,7 @@ export default defineWidgetManifest({
       },
       displayOrder: [
         'sessionName',
+        'strengthOfField',
         'sessionTime',
         'sessionLaps',
         'incidentCount',

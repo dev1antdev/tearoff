@@ -1,6 +1,7 @@
 // Valid keys for headerBar and footerBar items (session bar components)
 export const VALID_SESSION_BAR_ITEM_KEYS = [
   'sessionName',
+  'strengthOfField',
   'sessionTime',
   'sessionLaps',
   'incidentCount',
@@ -50,6 +51,7 @@ export const SESSION_BAR_ITEM_LABELS: Record<string, string> = {
   classRank: 'Class Rank',
   position: 'Overall Position',
   positionChange: 'Position Change',
+  strengthOfField: 'Strength of Field',
 };
 
 // Default display order for session bar items (same for headerBar and footerBar)

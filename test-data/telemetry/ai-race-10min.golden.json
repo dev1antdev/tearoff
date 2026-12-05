@@ -9961,7 +9961,7 @@
       "name": "session-bar-state",
       "schemaVersion": 1,
       "frameCount": 36000,
-      "rollingHash": "9848cd2ed5bd5e44d93d5eb4d88ae09768cbc4ffa73a634a5523646fcf148434",
+      "rollingHash": "c56563890ac99d1d216a743280ad123d42f3b584b2cc0217ae5e3c3ed05859bc",
       "checkpoints": {
         "firstFrame": {
           "displayUnits": 1,
@@ -10022,6 +10022,7 @@
           "playerOverallPosition": 27,
           "playerClassPosition": 1,
           "playerClassSize": 14,
+          "playerStrengthOfField": 1,
           "competitorCarIds": [
             132,
             128,

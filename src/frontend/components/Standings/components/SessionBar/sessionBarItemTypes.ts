@@ -2,6 +2,7 @@ import type { SessionBarConfig } from '@irdashies/types';
 
 export const SESSION_BAR_ITEM_KEYS = [
   'sessionName',
+  'strengthOfField',
   'sessionTime',
   'sessionLaps',
   'incidentCount',
