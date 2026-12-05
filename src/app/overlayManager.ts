@@ -316,8 +316,16 @@ export class OverlayManager {
         }
       }
 
-      // Always create a window for the primary display (fallback for unmatched widgets)
-      displaysWithWidgets.add(primaryDisplay.id);
+      // The primary display gets a window as a fallback for widgets that matched
+      // no display — but only when there is something to draw on the overlay, or
+      // in edit mode, where the empty window is where a widget is dragged from.
+      // A locked overlay with no widgets must not keep a window open.
+      if (
+        !this.isLocked ||
+        dashboardLayout.widgets.some((widget) => this.isOnOverlay(widget))
+      ) {
+        displaysWithWidgets.add(primaryDisplay.id);
+      }
 
       for (const display of allDisplays) {
         if (!displaysWithWidgets.has(display.id)) {
@@ -852,6 +860,10 @@ export class OverlayManager {
       this.forceRefreshOverlays(this.currentDashboard, {
         createSettingsWindow: false,
       });
+    } else if (this.currentDashboard) {
+      // Leaving edit mode: a display whose window was closed while locked gets
+      // one back if a widget has since been moved onto it.
+      this.ensureDisplayWindows(this.currentDashboard);
     }
 
     if (!this.isLocked) {
@@ -1145,7 +1157,25 @@ export class OverlayManager {
         }
       }
     }
-    displaysWithWidgets.add(primaryDisplay.id);
+    if (
+      !this.isLocked ||
+      dashboardLayout.widgets.some((widget) => this.isOnOverlay(widget))
+    ) {
+      displaysWithWidgets.add(primaryDisplay.id);
+    }
+
+    // Locked and nothing left for a display: close its window and let the
+    // renderer and canvases go, instead of keeping them alive for no widget.
+    if (this.isLocked) {
+      for (const [displayId, window] of this.displayWindows) {
+        if (typeof displayId !== 'number' || displaysWithWidgets.has(displayId))
+          continue;
+        this.displayWindows.delete(displayId);
+        this.displayBoundsInfo.delete(displayId);
+        this.displayFullBounds.delete(displayId);
+        if (!window.isDestroyed()) window.close();
+      }
+    }
 
     for (const display of allDisplays) {
       if (!displaysWithWidgets.has(display.id)) continue;

@@ -1,4 +1,5 @@
 import { useWidgetScale } from '@irdashies/domain/widgetPresentation/WidgetScale';
+import { useCanvasCleanup } from '@irdashies/domain/canvas/useCanvasCleanup';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TrackDriver, TrackDrawing } from './TrackCanvas';
 import { getColor } from '@irdashies/utils/colors';
@@ -8,11 +9,7 @@ import {
   progressToFlatX,
   useProgressAnimation,
 } from '@irdashies/domain/track/useProgressAnimation';
-import {
-  drawDrivers,
-  mapInk,
-  markerColors,
-} from './trackDrawingUtils';
+import { drawDrivers, mapInk, markerColors } from './trackDrawingUtils';
 import type { LapSpan } from '@irdashies/domain/track';
 
 const NO_SPANS: readonly LapSpan[] = [];
@@ -65,6 +62,7 @@ export const FlatTrackMapCanvas = ({
   const paintingPaused = usePaintingPaused();
   const canvasInvalidatedRef = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  useCanvasCleanup(canvasRef);
   const theme = useCanvasTheme(canvasRef);
   const ink = useMemo(
     () => mapInk(theme, invertTrackColors),

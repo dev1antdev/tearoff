@@ -1,4 +1,5 @@
 import { RadarRingsLayer } from '../radarDrawRings';
+import { useCanvasCleanup } from '@irdashies/domain/canvas/useCanvasCleanup';
 import { usePaintingPaused } from '@irdashies/context';
 import {
   memo,
@@ -127,6 +128,7 @@ export const RadarDisplay = memo(
     const paintingPaused = usePaintingPaused();
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    useCanvasCleanup(canvasRef);
     const [size, setSize] = useState(0);
     // The palette's neutrals and the overlay font, read when they change.
     const theme = useCanvasTheme(canvasRef);
