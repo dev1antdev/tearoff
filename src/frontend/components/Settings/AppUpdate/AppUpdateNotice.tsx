@@ -3,29 +3,19 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppUpdateStatus } from '@irdashies/types';
 import logger from '@irdashies/utils/logger';
 
-const DISMISSED_KEY = 'tearoff.appUpdateNoticeDismissed';
-
-const readDismissed = (): boolean => {
-  try {
-    return sessionStorage.getItem(DISMISSED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-};
-
 /**
  * Says a downloaded update is waiting, with the way to install it.
  *
  * It sits in the settings window rather than a dialog so nothing can take the
  * focus from the game. The status is asked for when the window opens and when
  * it comes back to the front, so an update downloaded while settings were
- * behind the simulator shows up on the next look. Later hides the notice for
- * the rest of the session; the app still applies the update on quit.
+ * behind the simulator shows up on the next look. Later is remembered by the
+ * main process for this version, so reopening Settings does not bring it back;
+ * the app still applies the update on quit.
  */
 export const AppUpdateNotice = () => {
   const bridge = window.appUpdatesBridge;
   const [status, setStatus] = useState<AppUpdateStatus | null>(null);
-  const [dismissed, setDismissed] = useState(readDismissed);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -54,14 +44,16 @@ export const AppUpdateNotice = () => {
     };
   }, [refresh]);
 
-  if (!bridge || !status?.ready || dismissed) return null;
+  if (!bridge || !status?.ready || status.dismissed) return null;
 
-  const dismiss = () => {
-    setDismissed(true);
+  const dismiss = async () => {
+    setStatus((current) =>
+      current ? { ...current, dismissed: true } : current
+    );
     try {
-      sessionStorage.setItem(DISMISSED_KEY, 'true');
+      await bridge.dismiss();
     } catch (error) {
-      logger.warn('[Updates] Could not save the notice dismissal', error);
+      logger.warn('[Updates] Could not put the notice away', error);
     }
   };
 
@@ -111,7 +103,7 @@ export const AppUpdateNotice = () => {
           type="button"
           className="settings-button"
           disabled={busy}
-          onClick={dismiss}
+          onClick={() => void dismiss()}
         >
           Later
         </button>
