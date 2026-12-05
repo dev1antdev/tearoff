@@ -130,8 +130,7 @@ describe('driver tag settings', () => {
         generalSettings: expect.objectContaining({
           driverTagSettings: updated,
         }),
-      }),
-      'race'
+      })
     );
   });
 

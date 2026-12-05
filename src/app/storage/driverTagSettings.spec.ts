@@ -59,7 +59,10 @@ describe('driver tag storage', () => {
     );
 
     const settings = getDriverTagSettings();
-    expect(settings).toEqual(savedTags);
+    expect(settings).toEqual({
+      ...savedTags,
+      entries: [...(savedTags.entries ?? []), { id: '123', groupId: 'team' }],
+    });
     if (!settings) throw new Error('Expected saved driver tags');
 
     const updated = {
@@ -70,12 +73,30 @@ describe('driver tag storage', () => {
     expect(getDriverTagSettings()).toEqual(updated);
   });
 
-  it('ignores top-level driver tags in config.json', async () => {
+  it('reads tags saved inside config.json when the dedicated file is missing', async () => {
     await fs.writeFile(
       join(userData, 'config.json'),
-      JSON.stringify({ driverTagSettings: savedTags })
+      JSON.stringify({
+        driverTagSettings: { ...savedTags, mapping: { '123': 'team' } },
+      })
     );
 
-    expect(getDriverTagSettings()).toBeUndefined();
+    expect(getDriverTagSettings()).toEqual({
+      ...savedTags,
+      entries: [...(savedTags.entries ?? []), { id: '123', groupId: 'team' }],
+    });
+  });
+
+  it('prefers the dedicated file over the older config.json copy', async () => {
+    await fs.writeFile(
+      join(userData, 'driver-tags.json'),
+      JSON.stringify(savedTags)
+    );
+    await fs.writeFile(
+      join(userData, 'config.json'),
+      JSON.stringify({ driverTagSettings: { ...savedTags, entries: [] } })
+    );
+
+    expect(getDriverTagSettings()).toEqual(savedTags);
   });
 });

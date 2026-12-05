@@ -2,7 +2,11 @@ import { useMemo, type ReactNode } from 'react';
 import { useDashboard, useSessionStore } from '@irdashies/context';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
 import { getPresetTag } from '../../../constants/driverTagBadges';
-import type { DriverTagSettings, TagGroup } from '@irdashies/types';
+import {
+  mergeLegacyMapping,
+  type DriverTagSettings,
+  type TagGroup,
+} from '@irdashies/types';
 
 export interface ResolvedDriverTag {
   id: string;
@@ -118,15 +122,19 @@ export const useDriverTagMap = (
 
     if (!widgetTagEnabled) return empty;
 
-    const groupsById = new Map(
-      (tagSettings.groups ?? []).map((g) => [g.id, g])
-    );
+    // An install upgraded from the old `mapping` format may still have only
+    // that, so its assignments are read as entries until the next save.
+    const resolved = {
+      ...tagSettings,
+      entries: mergeLegacyMapping(tagSettings.entries, tagSettings.mapping),
+    };
+    const groupsById = new Map((resolved.groups ?? []).map((g) => [g.id, g]));
 
     const tagMap = new Map<number, ResolvedDriverTag>();
     for (const driver of drivers) {
       const userId = driver.UserID != null ? String(driver.UserID) : undefined;
       const name = String(driver.UserName ?? '').trim();
-      const tag = resolveTag(userId, name, tagSettings, groupsById);
+      const tag = resolveTag(userId, name, resolved, groupsById);
       if (tag) tagMap.set(driver.CarIdx, tag);
     }
 

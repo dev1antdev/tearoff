@@ -1,7 +1,8 @@
-import type {
-  DriverTagEntry,
-  DriverTagSettings,
-  TagGroup,
+import {
+  mergeLegacyMapping,
+  type DriverTagEntry,
+  type DriverTagSettings,
+  type TagGroup,
 } from '@irdashies/types';
 import { app } from 'electron';
 import fs from 'node:fs';
@@ -91,13 +92,22 @@ export const normalizeDriverTagSettings = (
     return undefined;
   }
 
+  const readEntries = Array.isArray(entries)
+    ? entries.map(readEntry).filter((entry) => entry !== undefined)
+    : [];
+  const mapping = isRecord(value.mapping)
+    ? (Object.fromEntries(
+        Object.entries(value.mapping).filter(
+          (pair): pair is [string, string] => typeof pair[1] === 'string'
+        )
+      ) as Record<string, string>)
+    : undefined;
+
   return {
     groups: Array.isArray(groups)
       ? groups.map(readGroup).filter((group) => group !== undefined)
       : [],
-    entries: Array.isArray(entries)
-      ? entries.map(readEntry).filter((entry) => entry !== undefined)
-      : [],
+    entries: mergeLegacyMapping(readEntries, mapping),
     display: readDisplay(display),
     presetOverrides: isRecord(presetOverrides)
       ? Object.fromEntries(
@@ -109,13 +119,29 @@ export const normalizeDriverTagSettings = (
   };
 };
 
+/**
+ * Tags saved before the dedicated file existed, inside `config.json`.
+ *
+ * Read once when `driver-tags.json` cannot be read, and not written back: the
+ * settings are saved into the dedicated file the next time the editor saves.
+ */
+const readLegacyConfig = (): DriverTagSettings | undefined => {
+  try {
+    const configPath = path.join(app.getPath('userData'), 'config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    return normalizeDriverTagSettings(config?.driverTagSettings);
+  } catch {
+    return undefined;
+  }
+};
+
 export const getDriverTagSettings = (): DriverTagSettings | undefined => {
   try {
     return normalizeDriverTagSettings(
       JSON.parse(fs.readFileSync(getFilePath(), 'utf8'))
     );
   } catch {
-    return undefined;
+    return readLegacyConfig();
   }
 };
 

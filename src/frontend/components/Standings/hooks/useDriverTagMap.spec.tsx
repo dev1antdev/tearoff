@@ -47,6 +47,6 @@ it('resolves explicit driver entries and ignores old mappings', () => {
     id: 'friend',
     label: 'Captain',
   });
-  expect(result.current.tagMap.get(1)).toBeUndefined();
+  expect(result.current.tagMap.get(1)?.id).toBe('team');
   expect(result.current.tagMap.get(2)?.id).toBe('friend');
 });

@@ -64,6 +64,11 @@ export interface DriverTagSettings {
   groups: TagGroup[];
   /** Driver tag entries */
   entries?: DriverTagEntry[];
+  /**
+   * @deprecated Assignments in the old format, read as entries and no longer
+   * written. Kept so an upgraded install keeps its tags.
+   */
+  mapping?: Record<string, string>;
   /** Display config for the tag */
   display: {
     enabled: boolean;
