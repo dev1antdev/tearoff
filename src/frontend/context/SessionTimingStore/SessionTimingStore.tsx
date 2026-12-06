@@ -28,6 +28,7 @@ interface SessionTimingData {
 
 interface SessionTimingState extends SessionTimingData {
   update: (data: SessionTimingData) => void;
+  reset: () => void;
 }
 
 export const useSessionTimingStore = create<SessionTimingState>((set) => ({
@@ -50,6 +51,27 @@ export const useSessionTimingStore = create<SessionTimingState>((set) => ({
   extraLaps: 0,
 
   update: (data) => set(data),
+
+  reset: () =>
+    set({
+      sessionType: undefined,
+      state: 0,
+      currentLap: 0,
+      totalLaps: 0,
+      time: 0,
+      timeTotal: 0,
+      timeRemaining: 0,
+      greenFlagTimestamp: 0,
+      isFixedLapRace: true,
+      totalRaceLaps: 0,
+      totalRaceTime: 0,
+      adjustedRaceTime: 0,
+      lapsCompleted: 0,
+      lapProgress: 0,
+      projectedLaps: 0,
+      projectedLapsExact: false,
+      extraLaps: 0,
+    }),
 }));
 
 // Composite selectors — one per SessionBar item consumer, shallow-compared so

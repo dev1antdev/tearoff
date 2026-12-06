@@ -7,6 +7,7 @@ interface TrackTemperatureState {
     trackTempC: number | undefined,
     airTempC: number | undefined
   ) => void;
+  reset: () => void;
 }
 
 export const useTrackTemperatureStore = create<TrackTemperatureState>(
@@ -14,6 +15,7 @@ export const useTrackTemperatureStore = create<TrackTemperatureState>(
     trackTempC: undefined,
     airTempC: undefined,
     update: (trackTempC, airTempC) => set({ trackTempC, airTempC }),
+    reset: () => set({ trackTempC: undefined, airTempC: undefined }),
   })
 );
 
