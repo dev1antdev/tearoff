@@ -8,7 +8,7 @@ import {
 } from '@irdashies/types';
 import type { SectorDeltaConfig } from '@irdashies/types';
 import { useDashboard } from '@irdashies/context';
-import { getSectorDeltaThresholdPercentages } from '../../SectorDelta/sectorColorUtils';
+import { getSectorDeltaThresholdPercentages } from '@irdashies/utils/sectorDelta/sectorColorUtils';
 import { TabButton } from '../components/TabButton';
 import { SessionVisibility } from '../components/SessionVisibility';
 import { SettingsSection } from '../components/SettingSection';
@@ -18,7 +18,7 @@ import { SettingDivider } from '../components/SettingDivider';
 import {
   dataUrlToBuffer,
   prepareIconForUpload,
-} from '../../TrackMap/playerIconUpload';
+} from '@irdashies/utils/trackMap/playerIconUpload';
 import { SettingProps, settingPropFor } from '../components/SettingProp';
 
 const SUPPORTED_IMAGE_TYPES = [

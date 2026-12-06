@@ -23,7 +23,7 @@ import {
   SectorTargetRow,
   SectorTargetView,
 } from './components/SectorTargetRow';
-import { computeGhostSectorColor } from './sectorColorUtils';
+import { computeGhostSectorColor } from '@irdashies/utils/sectorDelta/sectorColorUtils';
 import { SECTOR_TINT } from '../shared/sectorTint';
 
 type SectorDeltaProps = SectorDeltaConfig;
