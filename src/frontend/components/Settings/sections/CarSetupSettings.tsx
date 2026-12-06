@@ -5,8 +5,7 @@ import { memo, type ReactNode, useState } from 'react';
 interface Snapshot {
   id: string;
   timestamp: number;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data: any;
+  data: unknown;
 }
 
 type ComparisonMode = 'previous' | 'all';
@@ -134,13 +133,12 @@ const buildValues = (
   path: string[]
 ): (string | number | undefined)[] => {
   return snapshots.map((snapshot) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let value: any = snapshot.data;
+    let value: unknown = snapshot.data;
     for (const key of path) {
-      value = value?.[key];
+      value = (value as Record<string, unknown> | undefined)?.[key];
       if (value === undefined) return undefined;
     }
-    return value;
+    return value as string | number | undefined;
   });
 };
 
@@ -163,8 +161,7 @@ interface SectionProps {
 }
 
 const renderObjectSection = (
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data: Record<string, any>,
+  data: Record<string, unknown>,
   sectionPath: string[],
   snapshots: Snapshot[],
   comparisonMode: ComparisonMode
@@ -175,11 +172,18 @@ const renderObjectSection = (
         <SetupSection key={key} title={key} snapshots={snapshots}>
           {Object.entries(value as Record<string, unknown>).map(([subKey]) => {
             const snapshotValues = snapshots.map((s) => {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              let v: any = s.data;
-              for (const p of sectionPath) v = v?.[p];
-              const raw = v?.[key]?.[subKey];
-              return typeof raw === 'boolean' ? (raw ? 'Yes' : 'No') : raw;
+              let v: unknown = s.data;
+              for (const p of sectionPath)
+                v = (v as Record<string, unknown> | undefined)?.[p];
+              const raw = (v as Record<string, unknown> | undefined)?.[key];
+              const sub = (raw as Record<string, unknown> | undefined)?.[
+                subKey
+              ];
+              return typeof sub === 'boolean'
+                ? sub
+                  ? 'Yes'
+                  : 'No'
+                : (sub as string | number | undefined);
             });
 
             return (
@@ -209,14 +213,13 @@ const renderObjectSection = (
 
 const TiresAeroSection = memo(
   ({ setup, snapshots = [], comparisonMode = 'previous' }: SectionProps) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tiresAero = setup.TiresAero || (setup as any).Tires;
+    const tiresAero = setup.TiresAero || (setup as { Tires?: unknown }).Tires;
     if (!tiresAero) return null;
     const sectionKey = setup.TiresAero ? 'TiresAero' : 'Tires';
     return (
       <SectionAccordion title="Tires &amp; Aero">
         {renderObjectSection(
-          tiresAero,
+          tiresAero as Record<string, unknown>,
           [sectionKey],
           snapshots,
           comparisonMode
@@ -301,12 +304,16 @@ DriveBrakeSection.displayName = 'DriveBrakeSection';
 
 const TiresSection = memo(
   ({ setup, snapshots = [], comparisonMode = 'previous' }: SectionProps) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tires = (setup as any).Tires;
+    const tires = (setup as { Tires?: unknown }).Tires;
     if (!tires) return null;
     return (
       <SectionAccordion title="Tires">
-        {renderObjectSection(tires, ['Tires'], snapshots, comparisonMode)}
+        {renderObjectSection(
+          tires as Record<string, unknown>,
+          ['Tires'],
+          snapshots,
+          comparisonMode
+        )}
       </SectionAccordion>
     );
   }
@@ -315,13 +322,12 @@ TiresSection.displayName = 'TiresSection';
 
 const DrivetrainSection = memo(
   ({ setup, snapshots = [], comparisonMode = 'previous' }: SectionProps) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const drivetrain = (setup as any).Drivetrain;
+    const drivetrain = (setup as { Drivetrain?: unknown }).Drivetrain;
     if (!drivetrain) return null;
     return (
       <SectionAccordion title="Drivetrain">
         {renderObjectSection(
-          drivetrain,
+          drivetrain as Record<string, unknown>,
           ['Drivetrain'],
           snapshots,
           comparisonMode
@@ -334,12 +340,16 @@ DrivetrainSection.displayName = 'DrivetrainSection';
 
 const DampersSection = memo(
   ({ setup, snapshots = [], comparisonMode = 'previous' }: SectionProps) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const dampers = (setup as any).Dampers;
+    const dampers = (setup as { Dampers?: unknown }).Dampers;
     if (!dampers) return null;
     return (
       <SectionAccordion title="Dampers">
-        {renderObjectSection(dampers, ['Dampers'], snapshots, comparisonMode)}
+        {renderObjectSection(
+          dampers as Record<string, unknown>,
+          ['Dampers'],
+          snapshots,
+          comparisonMode
+        )}
       </SectionAccordion>
     );
   }
@@ -348,12 +358,16 @@ DampersSection.displayName = 'DampersSection';
 
 const SystemsSection = memo(
   ({ setup, snapshots = [], comparisonMode = 'previous' }: SectionProps) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const systems = (setup as any).Systems;
+    const systems = (setup as { Systems?: unknown }).Systems;
     if (!systems) return null;
     return (
       <SectionAccordion title="Systems">
-        {renderObjectSection(systems, ['Systems'], snapshots, comparisonMode)}
+        {renderObjectSection(
+          systems as Record<string, unknown>,
+          ['Systems'],
+          snapshots,
+          comparisonMode
+        )}
       </SectionAccordion>
     );
   }
@@ -361,8 +375,12 @@ const SystemsSection = memo(
 SystemsSection.displayName = 'SystemsSection';
 
 export const CarSetupSettings = () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const setup = useCarSetup() as any;
+  const setup = useCarSetup() as CarSetupInfo & {
+    Tires?: unknown;
+    Drivetrain?: unknown;
+    Dampers?: unknown;
+    Systems?: unknown;
+  };
 
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [comparisonMode, setComparisonMode] =
@@ -426,7 +444,11 @@ export const CarSetupSettings = () => {
   const canTakeSnapshot =
     hasData &&
     (snapshots.length === 0 ||
-      setup.UpdateCount !== snapshots[snapshots.length - 1]?.data?.UpdateCount);
+      setup.UpdateCount !==
+        (
+          snapshots[snapshots.length - 1]?.data as
+            { UpdateCount?: number } | undefined
+        )?.UpdateCount);
 
   if (!hasData) {
     return (

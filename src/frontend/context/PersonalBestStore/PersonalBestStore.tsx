@@ -32,8 +32,26 @@ const generateKey = (trackId: string | number, carName: string): string => {
   return `${trackId}:${carName}`;
 };
 
+const MAX_LOADED_PERSONAL_BESTS = 2000;
+const MAX_PENDING_PERSONAL_BESTS = 256;
 const pendingPersonalBestLoads = new Set<string>();
 const loadedPersonalBestKeys = new Set<string>();
+
+const rememberPendingPersonalBest = (key: string): void => {
+  if (pendingPersonalBestLoads.size >= MAX_PENDING_PERSONAL_BESTS) {
+    const oldest = pendingPersonalBestLoads.values().next().value;
+    if (oldest) pendingPersonalBestLoads.delete(oldest);
+  }
+  pendingPersonalBestLoads.add(key);
+};
+
+const rememberLoadedPersonalBest = (key: string): void => {
+  if (loadedPersonalBestKeys.size >= MAX_LOADED_PERSONAL_BESTS) {
+    const oldest = loadedPersonalBestKeys.values().next().value;
+    if (oldest) loadedPersonalBestKeys.delete(oldest);
+  }
+  loadedPersonalBestKeys.add(key);
+};
 
 export const usePersonalBestStore = create<PersonalBestStore>((set, get) => {
   const ensurePersonalBestLoaded = async (
@@ -66,7 +84,7 @@ export const usePersonalBestStore = create<PersonalBestStore>((set, get) => {
       );
     } finally {
       pendingPersonalBestLoads.delete(key);
-      if (shouldMarkLoaded) loadedPersonalBestKeys.add(key);
+      if (shouldMarkLoaded) rememberLoadedPersonalBest(key);
     }
   };
 
@@ -86,7 +104,7 @@ export const usePersonalBestStore = create<PersonalBestStore>((set, get) => {
         !loadedPersonalBestKeys.has(key) &&
         window.personalBestBridge
       ) {
-        pendingPersonalBestLoads.add(key);
+        rememberPendingPersonalBest(key);
         void Promise.resolve().then(() =>
           ensurePersonalBestLoaded(trackId, carName, key)
         );
@@ -103,7 +121,7 @@ export const usePersonalBestStore = create<PersonalBestStore>((set, get) => {
       if (pendingPersonalBestLoads.has(key)) {
         return;
       }
-      pendingPersonalBestLoads.add(key);
+      rememberPendingPersonalBest(key);
       await ensurePersonalBestLoaded(trackId, carName, key);
     },
 
@@ -118,7 +136,10 @@ export const usePersonalBestStore = create<PersonalBestStore>((set, get) => {
           trackId,
           carName
         );
-        if (typeof persistedBest !== 'number' || !Number.isFinite(persistedBest)) {
+        if (
+          typeof persistedBest !== 'number' ||
+          !Number.isFinite(persistedBest)
+        ) {
           return;
         }
         // Update local store from authoritative persisted value

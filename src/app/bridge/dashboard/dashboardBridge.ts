@@ -85,7 +85,15 @@ const isDashboardExport = (value: unknown): value is DashboardLayout =>
   value !== null &&
   !Array.isArray(value) &&
   'widgets' in value &&
-  Array.isArray(value.widgets);
+  Array.isArray(value.widgets) &&
+  value.widgets.every(
+    (widget) =>
+      typeof widget === 'object' && widget !== null && !Array.isArray(widget)
+  ) &&
+  ((value as Record<string, unknown>).generalSettings === undefined ||
+    (typeof (value as Record<string, unknown>).generalSettings === 'object' &&
+      (value as Record<string, unknown>).generalSettings !== null &&
+      !Array.isArray((value as Record<string, unknown>).generalSettings)));
 
 /**
  * Injects global driver tag settings into a dashboard layout before broadcasting.
