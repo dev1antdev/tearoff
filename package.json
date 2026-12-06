@@ -50,7 +50,8 @@
     "prepare": "husky",
     "fetch-lmu-rank-art": "npx tsx ./tools/fetch-lmu-rank-art.ts",
     "build-lmu-sprite": "npm run fetch-lmu-rank-art && electron ./tools/build-lmu-sprite.cjs",
-    "build-lmu-manufacturer-sprite": "electron ./tools/build-lmu-manufacturer-sprite.cjs"
+    "build-lmu-manufacturer-sprite": "electron ./tools/build-lmu-manufacturer-sprite.cjs",
+    "irsdk:generate-var-types": "node src/app/irsdk/native/scripts/generate-var-types.js"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
