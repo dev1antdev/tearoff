@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeGhostSectorColor,
   getSectorDeltaThresholdFractions,
-} from './sectorColorUtils';
+} from '@irdashies/utils/sectorDelta/sectorColorUtils';
 
 describe('sectorColorUtils', () => {
   it('returns default thresholds when none are configured', () => {
