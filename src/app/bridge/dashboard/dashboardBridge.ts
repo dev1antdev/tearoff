@@ -85,7 +85,15 @@ const isDashboardExport = (value: unknown): value is DashboardLayout =>
   value !== null &&
   !Array.isArray(value) &&
   'widgets' in value &&
-  Array.isArray(value.widgets);
+  Array.isArray(value.widgets) &&
+  value.widgets.every(
+    (widget) =>
+      typeof widget === 'object' && widget !== null && !Array.isArray(widget)
+  ) &&
+  ((value as Record<string, unknown>).generalSettings === undefined ||
+    (typeof (value as Record<string, unknown>).generalSettings === 'object' &&
+      (value as Record<string, unknown>).generalSettings !== null &&
+      !Array.isArray((value as Record<string, unknown>).generalSettings)));
 
 /**
  * Injects global driver tag settings into a dashboard layout before broadcasting.
@@ -493,23 +501,61 @@ export async function publishDashboardUpdates(
     return listProfiles();
   });
 
-  ipcMain.handle('createProfile', (_, name: string) => {
-    return createProfile(name);
+  ipcMain.handle('createProfile', (_, name: unknown) => {
+    if (
+      typeof name !== 'string' ||
+      name.trim().length === 0 ||
+      name.length > 64
+    ) {
+      throw new TypeError('Invalid profile name');
+    }
+    return createProfile(name.trim());
   });
 
-  ipcMain.handle('cloneProfile', (_, profileId: string) => {
+  ipcMain.handle('cloneProfile', (_, profileId: unknown) => {
+    if (
+      typeof profileId !== 'string' ||
+      profileId.length === 0 ||
+      profileId.length > 64
+    ) {
+      throw new TypeError('Invalid profile id');
+    }
     return cloneProfile(profileId);
   });
 
-  ipcMain.handle('deleteProfile', (_, profileId: string) => {
+  ipcMain.handle('deleteProfile', (_, profileId: unknown) => {
+    if (
+      typeof profileId !== 'string' ||
+      profileId.length === 0 ||
+      profileId.length > 64
+    ) {
+      throw new TypeError('Invalid profile id');
+    }
     deleteProfile(profileId);
   });
 
-  ipcMain.handle('renameProfile', (_, profileId: string, newName: string) => {
-    renameProfile(profileId, newName);
+  ipcMain.handle('renameProfile', (_, profileId: unknown, newName: unknown) => {
+    if (
+      typeof profileId !== 'string' ||
+      profileId.length === 0 ||
+      profileId.length > 64 ||
+      typeof newName !== 'string' ||
+      newName.trim().length === 0 ||
+      newName.length > 64
+    ) {
+      throw new TypeError('Invalid profile arguments');
+    }
+    renameProfile(profileId, newName.trim());
   });
 
-  ipcMain.handle('switchProfile', (_, profileId: string) => {
+  ipcMain.handle('switchProfile', (_, profileId: unknown) => {
+    if (
+      typeof profileId !== 'string' ||
+      profileId.length === 0 ||
+      profileId.length > 64
+    ) {
+      throw new TypeError('Invalid profile id');
+    }
     // setCurrentProfile emits dashboardUpdated → publishDashboardUpdates
     // live-updates overlays (closeOrCreateWindows + publishMessage). No
     // destroy/recreate, so the switch is near-instant.

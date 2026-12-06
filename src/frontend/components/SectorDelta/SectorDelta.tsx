@@ -7,7 +7,7 @@ import {
 import type { SectorDeltaConfig } from '@irdashies/types';
 import { SectorDeltaDisplay } from './SectorDeltaDisplay';
 import { SectorDeltaPreview } from './SectorDeltaPreview';
-import { getSectorDeltaThresholdFractions } from './sectorColorUtils';
+import { getSectorDeltaThresholdFractions } from '@irdashies/utils/sectorDelta/sectorColorUtils';
 
 const LiveSectorDelta = (config: SectorDeltaConfig) => {
   const data = useSectorDeltas();
