@@ -197,7 +197,11 @@ export async function iRacingSDKSetup(
 
   // A listener cannot return a promise, so a rebuild that fails is logged here
   // rather than left as an unhandled rejection.
-  ipcMain.on('toggleDemoMode', (_, value: boolean) => {
+  ipcMain.on('toggleDemoMode', (_, value: unknown) => {
+    if (typeof value !== 'boolean') {
+      logger.warn('[Setup] Refused a demo mode toggle that is not a boolean');
+      return;
+    }
     void applyDemoMode(value).catch((error: unknown) =>
       logger.error('[Setup] Switching demo mode failed:', error)
     );
