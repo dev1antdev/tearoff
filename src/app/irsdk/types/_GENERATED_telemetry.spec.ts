@@ -51,17 +51,23 @@ describe('generated telemetry types', () => {
     const missing: string[] = [];
     const mistyped: string[] = [];
 
-    for (const [name, variable] of reader.schema.variables) {
-      const expected = TS_TYPES[variable.type];
-      expect(
-        expected,
-        `no TypeScript type for native variable type ${variable.type} (${name})`
-      ).toBeDefined();
-      const actual = committed.get(name);
-      if (actual === undefined) missing.push(name);
-      else if (actual !== expected) {
-        mistyped.push(`${name}: ${actual}, recorded as ${expected}`);
+    try {
+      for (const [name, variable] of reader.schema.variables) {
+        const expected = TS_TYPES[variable.type];
+        expect(
+          expected,
+          `no TypeScript type for native variable type ${variable.type} (${name})`
+        ).toBeDefined();
+        const actual = committed.get(name);
+        if (actual === undefined) missing.push(name);
+        else if (actual !== expected) {
+          mistyped.push(`${name}: ${actual}, recorded as ${expected}`);
+        }
       }
+    } finally {
+      // Node treats a handle collected while still open as an error, and a
+      // failing assertion here must not be the thing that hides it.
+      await reader.close();
     }
 
     expect(missing, 'variables missing from _GENERATED_telemetry.ts').toEqual(
