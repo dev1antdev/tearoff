@@ -1044,11 +1044,12 @@ export function useFuelCalculation(
     };
 
     return result;
-    // lapHistorySize is an intentional cache-invalidation dep: lapHistory is read via
-    // getState() for performance, and lapHistorySize is the reactive signal that
-    // invalidates this memo whenever laps are added or removed from the store.
+    // lapHistorySize and sessionNum are deliberate cache-invalidation deps:
+    // the lap history and the session are read through getState() for
+    // performance, so these two are the reactive signals that rebuild the memo.
     // eslint-disable-next-line @eslint-react/exhaustive-deps
   }, [
+    isRace,
     sessionNum,
     fuelLevel,
     fuelLevelPct,

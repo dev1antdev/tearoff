@@ -114,6 +114,23 @@ describe('usePitLimiterWarning', () => {
     });
   });
 
+  it('clears the team warning when team racing ends', () => {
+    sessionStore.session.WeekendInfo.TeamRacing = 1;
+    trackState({ pitstopActive: true });
+    const { result, rerender } = renderHook(() => usePitLimiterWarning(true));
+    trackState({ pitstopActive: false });
+    rerender();
+    expect(result.current.isTeamRaceWarning).toBe(true);
+
+    sessionStore.session.WeekendInfo.TeamRacing = 0;
+    rerender();
+
+    expect(result.current).toMatchObject({
+      showWarning: false,
+      isTeamRaceWarning: false,
+    });
+  });
+
   it('clears the team warning when the limiter is activated', () => {
     sessionStore.session.WeekendInfo.TeamRacing = 1;
     trackState({ pitstopActive: true });
