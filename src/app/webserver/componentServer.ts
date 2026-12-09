@@ -462,7 +462,10 @@ export async function startComponentServer(
     staticPath = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}`);
   }
 
-  const httpServer = http.createServer(async (req, res) => {
+  const handleRequest = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> => {
     const visitor = {
       host: req.headers.host,
       origin: req.headers.origin,
@@ -772,6 +775,18 @@ export async function startComponentServer(
 
     res.statusCode = 404;
     res.end('Not Found');
+  };
+
+  const httpServer = http.createServer((req, res) => {
+    // A throw inside the handler used to be an unhandled rejection and a
+    // request that never answered.
+    void handleRequest(req, res).catch((error: unknown) => {
+      logger.error('[ComponentServer] Request failed', error);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.end('Internal Server Error');
+      }
+    });
   });
 
   if (irsdkBridge) {

@@ -356,7 +356,9 @@ export function createBridgeProxy(
       })
     );
 
-    ws.on('message', async (message: Buffer) => {
+    // The body catches its own failures and logs them; the socket listener
+    // only starts it.
+    const handleMessage = async (message: Buffer): Promise<void> => {
       // A socket that is being closed, as one is when its device's key was
       // replaced, is no longer listened to while the close goes through.
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -705,6 +707,10 @@ export function createBridgeProxy(
           logger.error(`Error parsing client message${leftOut}:`, error)
         );
       }
+    };
+
+    ws.on('message', (message: Buffer) => {
+      void handleMessage(message);
     });
 
     ws.on('close', () => {

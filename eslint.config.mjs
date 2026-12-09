@@ -142,4 +142,22 @@ export default defineConfig([
       ],
     },
   },
+  // Unhandled promises in the main process: a rejected storage write, bridge
+  // call or window load that nobody catches ends as an unhandled rejection
+  // rather than as a logged failure. Same for a promise handed to a listener
+  // that cannot take one, like `ipcMain.on`. Type-aware linting, so only the
+  // files these rules cover pay for it.
+  {
+    files: ['src/app/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
 ]);

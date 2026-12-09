@@ -111,9 +111,15 @@ async function request(
   const handler = createServer.mock.calls[0][0] as (
     req: unknown,
     res: unknown
-  ) => Promise<void>;
+  ) => void;
 
   const res: FakeResponse = { statusCode: 200, headers: {}, body: '' };
+  // The handler answers asynchronously and Node ignores what it returns, so a
+  // spec waits for the response to be ended, as a client would.
+  let answer: () => void = () => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
   const fakeRes = {
     get statusCode() {
       return res.statusCode;
@@ -126,10 +132,11 @@ async function request(
     },
     end(chunk?: string | Buffer) {
       if (chunk) res.body = chunk.toString();
+      answer();
     },
   };
 
-  await handler(
+  handler(
     {
       url: path,
       method: 'GET',
@@ -138,6 +145,7 @@ async function request(
     },
     fakeRes
   );
+  await answered;
   return res;
 }
 

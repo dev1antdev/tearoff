@@ -44,8 +44,8 @@ class FakeBrowserWindow {
   isVisible = vi.fn(() => this.shown);
   isMinimized = vi.fn(() => false);
   restore = vi.fn();
-  loadURL = vi.fn();
-  loadFile = vi.fn();
+  loadURL = vi.fn().mockResolvedValue(undefined);
+  loadFile = vi.fn().mockResolvedValue(undefined);
   setBounds = vi.fn();
   setAlwaysOnTop = vi.fn();
   setIgnoreMouseEvents = vi.fn();

@@ -54,8 +54,8 @@ class FakeBrowserWindow {
   isFullScreen = vi.fn(() => false);
   maximize = vi.fn();
   restore = vi.fn();
-  loadURL = vi.fn();
-  loadFile = vi.fn();
+  loadURL = vi.fn().mockResolvedValue(undefined);
+  loadFile = vi.fn().mockResolvedValue(undefined);
   getBounds = vi.fn(() => ({ x: 0, y: 0, width: 1600, height: 900 }));
   getNormalBounds = vi.fn(() => ({ x: 0, y: 0, width: 1600, height: 900 }));
   setBounds = vi.fn();

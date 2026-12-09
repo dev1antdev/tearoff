@@ -60,15 +60,15 @@ export class KeybindingManager {
     });
 
     this.actionHandlers.set('save-telemetry', () => {
-      this.saveTelemetry();
+      void this.saveTelemetry();
     });
 
     this.actionHandlers.set('prev-profile', () => {
-      this.cycleProfile(-1);
+      void this.cycleProfile(-1);
     });
 
     this.actionHandlers.set('next-profile', () => {
-      this.cycleProfile(1);
+      void this.cycleProfile(1);
     });
 
     this.actionHandlers.set('radar-flip-pole-side', () => {

@@ -86,7 +86,7 @@ describe('Le Mans Ultimate setup settings', () => {
   });
 
   it('persists the chosen game folder asynchronously', () => {
-    setLmuGameFolder('C:\\Games\\LMU');
+    void setLmuGameFolder('C:\\Games\\LMU');
     expect(mockWriteDataAsync).toHaveBeenCalledWith(
       'lmuGameFolder',
       'C:\\Games\\LMU'
@@ -104,7 +104,7 @@ describe('Le Mans Ultimate setup settings', () => {
   });
 
   it('persists the automatic install choice asynchronously', () => {
-    setLmuSetupAutoInstall(false);
+    void setLmuSetupAutoInstall(false);
     expect(mockWriteDataAsync).toHaveBeenCalledWith(
       'lmuSetupAutoInstall',
       false

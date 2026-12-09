@@ -49,8 +49,8 @@ class FakeBrowserWindow {
   isMinimized = vi.fn(() => false);
   isDestroyed = vi.fn(() => false);
   setAlwaysOnTop = vi.fn();
-  loadURL = vi.fn();
-  loadFile = vi.fn();
+  loadURL = vi.fn().mockResolvedValue(undefined);
+  loadFile = vi.fn().mockResolvedValue(undefined);
   rectangle: Rect;
   getBounds = vi.fn(() => ({ ...this.rectangle }));
   setBounds = vi.fn((rect: Rect) => {
