@@ -108,6 +108,12 @@ const clampLane = (lane: number) =>
  * spotter reports more cars than sit in OVERLAP_M.
  */
 export class RadarLaneTracker {
+  /**
+   * A lane a rival was last seen in and when: dropped once older than the
+   * memory window, so the three maps never hold more than the cars on track
+   * (R3.2), and all three are emptied by `reset()` when the session clock
+   * goes backwards.
+   */
   private readonly rememberedLane = new Map<number, number>();
   private readonly rememberedAt = new Map<number, number>();
   private readonly drawnLane = new Map<number, number>();

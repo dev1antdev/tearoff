@@ -252,6 +252,10 @@ export class PitStopEstimateProcessor implements TelemetryProcessor<
   /** CarClassID and CarClassEstLapTime per car slot, from the session. */
   private readonly sessionClass: number[] = [];
   private readonly estimatedLap: number[] = [];
+  /**
+   * The sessions of this weekend whose type is Race, from the session info.
+   * Rebuilt on every session load and emptied on disconnect (R3.2).
+   */
   private readonly raceSessions = new Set<number>();
 
   // The stored model, and what has been learned since it was last read.
