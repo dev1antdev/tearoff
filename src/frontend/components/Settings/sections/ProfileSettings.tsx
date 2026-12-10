@@ -223,6 +223,9 @@ export const ProfileSettings = () => {
           'Could not load browser source URLs. Close and reopen Profiles to try again.'
         );
       });
+    // Runs once when the section opens: `refreshProfiles` and `bridge` are new
+    // objects on every dashboard render, so listing them here would re-run the
+    // port lookup and the profile fetch on every one.
     // eslint-disable-next-line @eslint-react/exhaustive-deps
   }, []);
 

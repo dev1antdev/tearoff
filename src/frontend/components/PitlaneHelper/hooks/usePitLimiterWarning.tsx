@@ -63,14 +63,16 @@ export const usePitLimiterWarning = (
     }
   }, [onPitRoad, limiterEngaged, limiterActive]);
 
+  // Drop the warning as soon as it can no longer be shown. Coming out of a
+  // team race with the warning up used to leave it up until the next pitstop
+  // changed one of the effect's dependencies.
+  useEffect(() => {
+    if (!enabled || !isTeamRacing) setTeamRaceWarningActive(false);
+  }, [enabled, isTeamRacing]);
+
   // Detect pitstop completion and manage warning state
   useEffect(() => {
-    if (!enabled || !isTeamRacing) {
-      if (teamRaceWarningActive) {
-        setTeamRaceWarningActive(false);
-      }
-      return;
-    }
+    if (!enabled || !isTeamRacing) return;
 
     // Detect pitstop completion (transition from true to false)
     const justCompletedPitstop = prevPitstopActive.current && !pitstopActive;
@@ -98,8 +100,6 @@ export const usePitLimiterWarning = (
         clearTimeout(teamRaceWarningTimer.current);
       }
     };
-    // Intentionally excluding teamRaceWarningActive from deps to avoid unnecessary re-runs
-    // eslint-disable-next-line @eslint-react/exhaustive-deps
   }, [pitstopActive, limiterActive, enabled, isTeamRacing]);
 
   // Separate effect to dismiss warning when limiter is activated
