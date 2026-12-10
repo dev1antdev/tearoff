@@ -153,6 +153,13 @@ export const LMU_SUPPORTED_WIDGETS: readonly string[] = [
   // iRacing has its black flags in place of LMU's penalties and no line
   // for a changed forecast.
   'racelog',
+  // Cars ahead and alongside, measured along the track from every car's lap
+  // fraction, which LMU publishes, with the side of a car alongside taken
+  // from the sim's own world positions rather than from a spotter it does
+  // not have. The one thing missing is pace-car formation: LMU publishes no
+  // pace mode and no pace lines, so a formation start is drawn as an
+  // ordinary field.
+  'radar',
   // The gap to the car behind while the player is slow on the track, from
   // the Relative's gaps and the player's own speed.
   'rejoin',
@@ -262,7 +269,6 @@ export const LMU_DISABLED_WIDGETS: readonly string[] = [
   'broadcastticker',
   'broadcastweather',
   'gantry',
-  'radar',
   // Race plans name drivers by iRacing customer id.
   'stintplan',
   'strategytimeline',
@@ -298,7 +304,7 @@ export const DEFAULT_SIM_WIDGET_SUPPORT: SimWidgetSupportConfig = {
  * it did, which costs a user their hand edits once per change and is why the
  * number is bumped only for a real one.
  */
-export const SIM_WIDGET_SUPPORT_VERSION = 18;
+export const SIM_WIDGET_SUPPORT_VERSION = 19;
 
 /**
  * Whether a widget is unavailable under the running sim.
