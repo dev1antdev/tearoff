@@ -71,8 +71,8 @@ class FakeBrowserWindow {
     this.rectangle = { ...rect };
     this.normal = { ...rect };
   });
-  loadURL = vi.fn();
-  loadFile = vi.fn();
+  loadURL = vi.fn().mockResolvedValue(undefined);
+  loadFile = vi.fn().mockResolvedValue(undefined);
 
   constructor(public options: Record<string, unknown>) {
     this.rectangle = {

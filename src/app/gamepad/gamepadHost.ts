@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, session } from 'electron';
 import path from 'node:path';
 import logger from '../logger';
+import { loadWindowPage } from '../windowLoading';
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -63,13 +64,19 @@ export class GamepadHost {
 
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
       const base = MAIN_WINDOW_VITE_DEV_SERVER_URL.replace(/\/$/, '');
-      this.window.loadURL(`${base}/index-hid-host.html`);
+      loadWindowPage(
+        this.window.loadURL(`${base}/index-hid-host.html`),
+        'Gamepad'
+      );
     } else {
-      this.window.loadFile(
-        path.join(
-          __dirname,
-          `../renderer/${MAIN_WINDOW_VITE_NAME}/index-hid-host.html`
-        )
+      loadWindowPage(
+        this.window.loadFile(
+          path.join(
+            __dirname,
+            `../renderer/${MAIN_WINDOW_VITE_NAME}/index-hid-host.html`
+          )
+        ),
+        'Gamepad'
       );
     }
 

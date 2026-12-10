@@ -23,6 +23,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Notification } from 'electron';
 import { readData, writeData } from './storage/storage';
+import { loadWindowPage } from './windowLoading';
 import { getDashboard, getCurrentProfileId } from './storage/dashboards';
 
 /**
@@ -483,9 +484,12 @@ export class OverlayManager {
       if (widget) {
         const url = new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
         url.hash = '/overlay-widget';
-        browserWindow.loadURL(url.href);
+        loadWindowPage(browserWindow.loadURL(url.href), 'Overlay');
       } else {
-        browserWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+        loadWindowPage(
+          browserWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL),
+          'Overlay'
+        );
       }
     } else {
       const rendererFile = path.join(
@@ -493,8 +497,11 @@ export class OverlayManager {
         `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`
       );
       if (widget)
-        browserWindow.loadFile(rendererFile, { hash: '/overlay-widget' });
-      else browserWindow.loadFile(rendererFile);
+        loadWindowPage(
+          browserWindow.loadFile(rendererFile, { hash: '/overlay-widget' }),
+          'Overlay'
+        );
+      else loadWindowPage(browserWindow.loadFile(rendererFile), 'Overlay');
     }
 
     this.displayWindows.set(windowId, browserWindow);
@@ -1447,11 +1454,20 @@ export class OverlayManager {
     });
 
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      browserWindow.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}#/gantry`);
+      loadWindowPage(
+        browserWindow.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}#/gantry`),
+        'Gantry'
+      );
     } else {
-      browserWindow.loadFile(
-        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-        { hash: '/gantry' }
+      loadWindowPage(
+        browserWindow.loadFile(
+          path.join(
+            __dirname,
+            `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`
+          ),
+          { hash: '/gantry' }
+        ),
+        'Gantry'
       );
     }
 
@@ -1689,11 +1705,20 @@ export class OverlayManager {
     // and load the index.html of the app.
     const hash = widgetType ? `/settings/${widgetType}` : `/settings`;
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      browserWindow.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}#${hash}`);
+      loadWindowPage(
+        browserWindow.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}#${hash}`),
+        'Settings'
+      );
     } else {
-      browserWindow.loadFile(
-        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-        { hash }
+      loadWindowPage(
+        browserWindow.loadFile(
+          path.join(
+            __dirname,
+            `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`
+          ),
+          { hash }
+        ),
+        'Settings'
       );
     }
 

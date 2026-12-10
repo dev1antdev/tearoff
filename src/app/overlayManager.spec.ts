@@ -54,8 +54,8 @@ class FakeBrowserWindow {
   setTitleBarOverlay = vi.fn();
   setVisibleOnAllWorkspaces = vi.fn();
   getBounds = vi.fn(() => ({ x: 0, y: 0, width: 1920, height: 1080 }));
-  loadFile = vi.fn();
-  loadURL = vi.fn();
+  loadFile = vi.fn().mockResolvedValue(undefined);
+  loadURL = vi.fn().mockResolvedValue(undefined);
   on = vi.fn();
   once = vi.fn();
   isDestroyed = vi.fn(() => false);

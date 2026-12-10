@@ -265,12 +265,16 @@ describe('onConnectedSimulatorChanged', () => {
 
     const toggleDemoMode = ipcMain.on.mock.calls.find(
       ([channel]) => channel === 'toggleDemoMode'
-    )?.[1] as (event: unknown, value: boolean) => Promise<void>;
-    await toggleDemoMode({}, true);
+    )?.[1] as (event: unknown, value: boolean) => void;
+    toggleDemoMode({}, true);
+
+    // The listener starts the rebuild and returns; wait for it to land.
+    await vi.waitFor(() =>
+      expect(connected.mock.calls).toEqual([['iracing'], [undefined]])
+    );
 
     const late = vi.fn();
     onConnectedSimulatorChanged(late);
     expect(late).not.toHaveBeenCalled();
-    expect(connected.mock.calls).toEqual([['iracing'], [undefined]]);
   });
 });

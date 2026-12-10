@@ -114,7 +114,8 @@ export class PostHogProvider implements AnalyticsProvider {
   }
 
   shutdown(shutdownTimeoutMs?: number): void {
-    this.posthog.shutdown(shutdownTimeoutMs);
+    // The app is quitting: a shutdown that fails has nobody left to tell.
+    void this.posthog.shutdown(shutdownTimeoutMs);
   }
 }
 

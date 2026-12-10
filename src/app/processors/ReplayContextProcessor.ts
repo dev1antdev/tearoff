@@ -163,7 +163,7 @@ export class ReplayContextProcessor implements TelemetryProcessor<
 
     const token = this.lookupToken;
     this.lookupPending = true;
-    this.archive
+    void this.archive
       .has(this.subSessionId)
       .catch((err: unknown) => {
         logger.warn('[ReplayContext] Archive lookup failed:', err);

@@ -255,7 +255,7 @@ describe('lap library service: recording', () => {
     const changed = vi.fn();
     service.onChanged(changed);
 
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     await settle();
 
     expect(await service.getStats()).toEqual({ sessions: 1, laps: 1 });
@@ -268,7 +268,7 @@ describe('lap library service: recording', () => {
     const { service } = setup();
     const sent = curve(90);
 
-    service.recordLap(session(), lap(90, { curve: sent }));
+    void service.recordLap(session(), lap(90, { curve: sent }));
     service.referenceLap(...KEY);
     await settle();
 
@@ -295,7 +295,7 @@ describe('lap library service: recording', () => {
     const unsubscribe = service.onChanged(changed);
     unsubscribe();
 
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     await settle();
 
     expect(changed).not.toHaveBeenCalled();
@@ -305,7 +305,7 @@ describe('lap library service: recording', () => {
     const { service } = setup(30);
 
     for (let index = 0; index < 60; index += 1) {
-      service.recordLap(session(), lap(90 + index));
+      void service.recordLap(session(), lap(90 + index));
     }
     await settle();
     await settle();
@@ -323,7 +323,7 @@ describe('lap library service: the ledger and the stints', () => {
     const changed = vi.fn();
     service.onChanged(changed);
 
-    service.recordLap(session(), lap(90, { ledger: ledger() }));
+    void service.recordLap(session(), lap(90, { ledger: ledger() }));
     await settle();
 
     expect(logError).not.toHaveBeenCalled();
@@ -343,7 +343,7 @@ describe('lap library service: the ledger and the stints', () => {
 
   it('brings a stint up to date when it closes, and announces it', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90, { ledger: ledger() }));
+    void service.recordLap(session(), lap(90, { ledger: ledger() }));
     await settle();
     const changed = vi.fn();
     service.onChanged(changed);
@@ -392,7 +392,7 @@ describe('lap library service: the ledger and the stints', () => {
   it('keeps a lap whose ledger could not be stored, and says so', async () => {
     const { service } = setup();
 
-    service.recordLap(
+    void service.recordLap(
       session(),
       lap(90, { ledger: ledger({ flags: Number.NaN }) })
     );
@@ -407,12 +407,12 @@ describe('lap library service: the ledger and the stints', () => {
 
   it('lists the latest ledger laps of a track and car', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(91, { ledger: ledger() }));
-    service.recordLap(
+    void service.recordLap(session(), lap(91, { ledger: ledger() }));
+    void service.recordLap(
       session(),
       lap(92, { ledger: ledger({ flags: LEDGER_LAP_OUT_LAP }) })
     );
-    service.recordLap(session(), lap(93, { ledger: ledger() }));
+    void service.recordLap(session(), lap(93, { ledger: ledger() }));
     await settle();
 
     const recent = await service.recentLedgerLaps(
@@ -452,7 +452,7 @@ describe('lap library service: a library that could not be opened', () => {
       reason: 'newer',
     });
     for (let index = 0; index < 5; index += 1) {
-      service.recordLap(session(), lap(90));
+      void service.recordLap(session(), lap(90));
       service.upsertStint(session(), stintInput());
     }
     await settle();
@@ -504,7 +504,7 @@ describe('lap library service: a library that could not be opened', () => {
 describe('lap library service: the reference lap', () => {
   it('has none on the first ask, then answers once the database has', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     await settle();
     const before = service.referenceRevision();
 
@@ -522,14 +522,14 @@ describe('lap library service: the reference lap', () => {
 
   it('hands back the same object while the reference is the same lap', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     service.referenceLap(...KEY);
     await settle();
     const first = service.referenceLap(...KEY);
     const revision = service.referenceRevision();
 
     // A slower lap changes nothing about the reference.
-    service.recordLap(session(), lap(93));
+    void service.recordLap(session(), lap(93));
     await settle();
 
     expect(service.referenceLap(...KEY)).toBe(first);
@@ -538,12 +538,12 @@ describe('lap library service: the reference lap', () => {
 
   it('moves to a quicker lap as soon as it is recorded', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     service.referenceLap(...KEY);
     await settle();
     const revision = service.referenceRevision();
 
-    service.recordLap(session(), lap(88));
+    void service.recordLap(session(), lap(88));
     await settle();
 
     expect(service.referenceLap(...KEY)?.finishTime).toBe(88);
@@ -556,7 +556,7 @@ describe('lap library service: the reference lap', () => {
     await settle();
     const asked = seen.filter((method) => method === 'referenceLap').length;
 
-    service.recordLap(session(), lap(80, { pit: true }));
+    void service.recordLap(session(), lap(80, { pit: true }));
     await settle();
 
     expect(seen.filter((method) => method === 'referenceLap')).toHaveLength(
@@ -567,8 +567,8 @@ describe('lap library service: the reference lap', () => {
 
   it('follows a lap being deleted', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(92));
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(92));
+    void service.recordLap(session(), lap(90));
     service.referenceLap(...KEY);
     await settle();
     const [listed] = await service.listSessions();
@@ -584,7 +584,7 @@ describe('lap library service: the reference lap', () => {
 
   it('has none again when the last lap is deleted', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(90));
     service.referenceLap(...KEY);
     await settle();
     const [listed] = await service.listSessions();
@@ -599,8 +599,8 @@ describe('lap library service: the reference lap', () => {
 
   it('follows a lap being chosen by hand, and released', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(92));
-    service.recordLap(session(), lap(90));
+    void service.recordLap(session(), lap(92));
+    void service.recordLap(session(), lap(90));
     service.referenceLap(...KEY);
     await settle();
     const [listed] = await service.listSessions();
@@ -619,8 +619,8 @@ describe('lap library service: the reference lap', () => {
 
   it('keeps each track, car and track length apart', async () => {
     const { service } = setup();
-    service.recordLap(session(), lap(90));
-    service.recordLap(session({ token: 'b', trackId: 10 }), lap(80));
+    void service.recordLap(session(), lap(90));
+    void service.recordLap(session({ token: 'b', trackId: 10 }), lap(80));
     service.referenceLap(...KEY);
     service.referenceLap('lmu', 10, KEY[2], 100);
     service.referenceLap('lmu', 9, KEY[2], 120);

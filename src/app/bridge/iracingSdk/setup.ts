@@ -181,7 +181,7 @@ export async function iRacingSDKSetup(
 ) {
   ipcMain.handle('getIsDemoMode', () => isDemoMode);
 
-  ipcMain.on('toggleDemoMode', async (_, value: boolean) => {
+  const applyDemoMode = async (value: boolean): Promise<void> => {
     isDemoMode = value;
 
     // Flip the UI immediately; the data source swaps underneath. Otherwise the
@@ -193,12 +193,26 @@ export async function iRacingSDKSetup(
     notifyDemoModeChanged(value);
 
     await queueBridgeSetup(overlayManager, channelBus);
+  };
+
+  // A listener cannot return a promise, so a rebuild that fails is logged here
+  // rather than left as an unhandled rejection.
+  ipcMain.on('toggleDemoMode', (_, value: unknown) => {
+    if (typeof value !== 'boolean') {
+      logger.warn('[Setup] Refused a demo mode toggle that is not a boolean');
+      return;
+    }
+    void applyDemoMode(value).catch((error: unknown) =>
+      logger.error('[Setup] Switching demo mode failed:', error)
+    );
   });
 
   // The preference itself is persisted with the rest of the dashboard; this
   // only rebuilds the bridge so the change takes effect without a restart.
-  ipcMain.on('simulatorPreferenceChanged', async () => {
-    await queueBridgeSetup(overlayManager, channelBus);
+  ipcMain.on('simulatorPreferenceChanged', () => {
+    void queueBridgeSetup(overlayManager, channelBus).catch((error: unknown) =>
+      logger.error('[Setup] Rebuilding the bridge failed:', error)
+    );
   });
 
   ipcMain.handle('getActiveSimulator', () => activeSimulator ?? null);
