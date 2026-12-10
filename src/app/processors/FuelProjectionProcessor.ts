@@ -188,6 +188,10 @@ export class FuelProjectionProcessor implements TelemetryProcessor<FuelProjectio
   private readonly persistence: FuelProjectionPersistence;
   private readonly persistLaps: boolean;
   private lastCommands: readonly FuelEngineCommand[] = [];
+  /**
+   * The newest lap times of each class, capped at CLASS_PACE_HISTORY per
+   * class (R3.2) and emptied when a new session starts.
+   */
   private readonly classLapTimes = new Map<number, number[]>();
   private lastLapTimesByCarIdx: number[] = [];
   private aggregationEnabled = true;

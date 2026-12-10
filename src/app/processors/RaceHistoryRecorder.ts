@@ -351,7 +351,8 @@ export class RaceHistoryRecorder {
   >();
   /**
    * For each class, when its first car completed each lap, by lap number:
-   * what a gap to the class leader at the line is measured from.
+   * what a gap to the class leader at the line is measured from. Sparse and
+   * one entry per lap of the race (R3.2); cleared when the race ends.
    */
   private readonly classFirstAt = new Map<number, number[]>();
   private changes: RaceDriverChange[] = [];
