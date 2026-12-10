@@ -75,12 +75,14 @@ const dashboard = (showOnlyWhenOnTrack = false): DashboardLayout => ({
           { widgetId: 'input', x: 10, y: 20, width: 300, height: 90 },
           { widgetId: 'flag', x: 0, y: 0, width: 50, height: 40, scale: 150 },
           { widgetId: 'radar', x: 0, y: 0, width: 50, height: 40 },
+          { widgetId: 'wind', x: 0, y: 0, width: 50, height: 40 },
         ],
       },
     },
     { id: 'input', enabled: true, layout, scale: 80 },
     { id: 'flag', enabled: true, layout },
     { id: 'radar', enabled: true, layout },
+    { id: 'wind', enabled: true, layout },
   ],
 });
 
@@ -91,7 +93,7 @@ const drawn = () =>
 
 const expectHiddenButMounted = (container: HTMLElement) => {
   expect(container.firstChild).toHaveClass('invisible');
-  expect(drawn()).toHaveLength(3);
+  expect(drawn()).toHaveLength(4);
   expect(screen.getByTestId('hosted-input')).toHaveAttribute(
     'data-hidden',
     'true'
@@ -133,7 +135,7 @@ describe('WidgetGroup among several', () => {
     expect(drawn()).toEqual(['weather']);
   });
 
-  it('is hidden by its own shortcut and not by another group\'s', () => {
+  it("is hidden by its own shortcut and not by another group's", () => {
     state.hidden = new Set(['widgetgroup']);
     const { container, unmount } = renderSecond();
     expect(container.firstChild).not.toHaveClass('invisible');
@@ -158,7 +160,7 @@ describe('WidgetGroup', () => {
   it('places each member where it was put, in the saved order', () => {
     render(<WidgetGroup />);
 
-    expect(drawn()).toEqual(['input', 'flag', 'radar']);
+    expect(drawn()).toEqual(['input', 'flag', 'radar', 'wind']);
     expect(document.querySelector('[data-group-member="input"]')).toHaveStyle({
       left: '10px',
       top: '20px',
@@ -198,14 +200,15 @@ describe('WidgetGroup', () => {
     state.simulator = 'lmu';
     render(<WidgetGroup />);
 
-    expect(drawn()).toEqual(['input', 'flag']);
+    // Radar draws under LMU; the wind vector is always zero there.
+    expect(drawn()).toEqual(['input', 'flag', 'radar']);
   });
 
   it('leaves out a member hidden by its hotkey', () => {
     state.hidden = new Set(['input']);
     render(<WidgetGroup />);
 
-    expect(drawn()).toEqual(['flag', 'radar']);
+    expect(drawn()).toEqual(['flag', 'radar', 'wind']);
   });
 
   it('keeps its members running in a session it is hidden in', () => {
