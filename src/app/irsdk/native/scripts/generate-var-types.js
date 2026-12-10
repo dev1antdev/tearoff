@@ -41,6 +41,17 @@ if (!sdk.waitForData(5000)) {
 
 const varTypes = ['string', 'boolean', 'number', 'number', 'number', 'number'];
 
+/**
+ * Variables the sim does not report to the SDK, and the type each one carries.
+ * They are written before the generated list and skipped by it, so a fresh
+ * generation keeps them instead of dropping what was added by hand.
+ */
+const MANUAL_TYPES = {
+  dcPeakBrakeBias: 'number',
+  WeatherType: 'number',
+  dcTearOffVisor: 'boolean',
+};
+
 // Get all the types
 const types = sdk.__getTelemetryTypes();
 const out = `
@@ -70,9 +81,14 @@ export interface TelemetryVariable<VarType = number[]> {
 export interface TelemetryVarList {
 
   // Manually added entries
-  dcPeakBrakeBias: TelemetryVariable<number[]>;
+${Object.keys(MANUAL_TYPES)
+  .map(
+    (varName) => `  ${varName}: TelemetryVariable<${MANUAL_TYPES[varName]}[]>;`
+  )
+  .join('\n')}
 
 ${Object.keys(types)
+  .filter((varName) => !(varName in MANUAL_TYPES))
   .map(
     (varName) =>
       `  ${varName}: TelemetryVariable<${varTypes[types[varName]]}[]>`

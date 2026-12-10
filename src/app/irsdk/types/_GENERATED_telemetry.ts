@@ -29,7 +29,7 @@ export interface TelemetryVarList {
   WeatherType: TelemetryVariable<number[]>;
   dcTearOffVisor: TelemetryVariable<boolean[]>;
 
-  SessionTime: TelemetryVariable<undefined[]>;
+  SessionTime: TelemetryVariable<number[]>;
   SessionTick: TelemetryVariable<number[]>;
   SessionNum: TelemetryVariable<number[]>;
   SessionState: TelemetryVariable<number[]>;
