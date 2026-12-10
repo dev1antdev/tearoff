@@ -5,39 +5,73 @@ import { FuelDatabase } from '../storage/fuelDatabase';
 import type { FuelLapData } from '@irdashies/types';
 import logger from '../logger';
 
+/**
+ * A track or a car as the fuel history files it: both are keys into the
+ * stored laps, so neither is taken as it comes from a renderer.
+ */
+const trackIdOrThrow = (value: unknown, channel: string): string | number => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.length > 0 && value.length <= 64) {
+    return value;
+  }
+  throw new TypeError(`Invalid track id for ${channel}`);
+};
+
+const carNameOrThrow = (value: unknown, channel: string): string => {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 256) {
+    throw new TypeError(`Invalid car name for ${channel}`);
+  }
+  return value;
+};
+
 export const setupFuelCalculatorBridge = () => {
   // Initialize Fuel Database
   const fuelDb = new FuelDatabase();
 
   ipcMain.handle(
     'fuel:getHistoricalLaps',
-    (_, trackId: string | number, carName: string) => {
+    (_, trackId: unknown, carName: unknown) => {
+      const track = trackIdOrThrow(trackId, 'fuel:getHistoricalLaps');
+      const car = carNameOrThrow(carName, 'fuel:getHistoricalLaps');
       logger.info(
-        `[Main] Fetching historical laps for ${carName} at track ${trackId}`
+        `[Main] Fetching historical laps for ${car} at track ${track}`
       );
-      return fuelDb.getLaps(trackId, carName);
+      return fuelDb.getLaps(track, car);
     }
   );
 
   ipcMain.handle(
     'fuel:saveLap',
-    (_, trackId: string | number, carName: string, lap: FuelLapData) => {
+    (_, trackId: unknown, carName: unknown, lap: unknown) => {
+      const track = trackIdOrThrow(trackId, 'fuel:saveLap');
+      const car = carNameOrThrow(carName, 'fuel:saveLap');
+      if (
+        lap === null ||
+        typeof lap !== 'object' ||
+        typeof (lap as FuelLapData).lapNumber !== 'number' ||
+        !Number.isFinite((lap as FuelLapData).lapNumber)
+      ) {
+        throw new TypeError('Invalid lap for fuel:saveLap');
+      }
+      const checked = lap as FuelLapData;
       // The history is the user's own driving. A lap a team-mate drove any
       // part of is counted while the session runs and is not kept, whatever
       // sends it here.
-      if (lap?.wasWatched) return;
+      if (checked.wasWatched) return;
       logger.info(
-        `[Main] Saving lap ${lap.lapNumber} for ${carName} at track ${trackId}`
+        `[Main] Saving lap ${checked.lapNumber} for ${car} at track ${track}`
       );
-      return fuelDb.saveLap(trackId, carName, lap);
+      return fuelDb.saveLap(track, car, checked);
     }
   );
 
   ipcMain.handle(
     'fuel:clearHistory',
-    (_, trackId: string | number, carName: string) => {
-      logger.info(`[Main] Clearing history for ${carName} at track ${trackId}`);
-      return fuelDb.clearLaps(trackId, carName);
+    (_, trackId: unknown, carName: unknown) => {
+      const track = trackIdOrThrow(trackId, 'fuel:clearHistory');
+      const car = carNameOrThrow(carName, 'fuel:clearHistory');
+      logger.info(`[Main] Clearing history for ${car} at track ${track}`);
+      return fuelDb.clearLaps(track, car);
     }
   );
 
@@ -55,21 +89,26 @@ export const setupFuelCalculatorBridge = () => {
 
   ipcMain.handle(
     'fuel:getQualifyMax',
-    (_, trackId: string | number, carName: string) => {
-      logger.info(
-        `[Main] Fetching QualifyMax for ${carName} at track ${trackId}`
-      );
-      return fuelDb.getQualifyMax(trackId, carName);
+    (_, trackId: unknown, carName: unknown) => {
+      const track = trackIdOrThrow(trackId, 'fuel:getQualifyMax');
+      const car = carNameOrThrow(carName, 'fuel:getQualifyMax');
+      logger.info(`[Main] Fetching QualifyMax for ${car} at track ${track}`);
+      return fuelDb.getQualifyMax(track, car);
     }
   );
 
   ipcMain.handle(
     'fuel:saveQualifyMax',
-    (_, trackId: string | number, carName: string, val: number | null) => {
+    (_, trackId: unknown, carName: unknown, val: unknown) => {
+      const track = trackIdOrThrow(trackId, 'fuel:saveQualifyMax');
+      const car = carNameOrThrow(carName, 'fuel:saveQualifyMax');
+      if (val !== null && (typeof val !== 'number' || !Number.isFinite(val))) {
+        throw new TypeError('Invalid value for fuel:saveQualifyMax');
+      }
       logger.info(
-        `[Main] Saving QualifyMax (${val}) for ${carName} at track ${trackId}`
+        `[Main] Saving QualifyMax (${val}) for ${car} at track ${track}`
       );
-      return fuelDb.saveQualifyMax(trackId, carName, val);
+      return fuelDb.saveQualifyMax(track, car, val);
     }
   );
 

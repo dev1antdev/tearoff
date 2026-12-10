@@ -80,7 +80,7 @@ beforeEach(() => {
   mocks.focusSettings.mockClear();
   mocks.getDriverTagSettings.mockReset();
   mocks.saveDriverTagSettings.mockReset();
-  mocks.dashboards = { race: { widgets: [] } };
+  mocks.dashboards = { race: { widgets: [] }, practice: { widgets: [] } };
   mocks.readFile.mockResolvedValue(JSON.stringify(exportedDashboard));
 });
 
@@ -358,5 +358,46 @@ describe('dashboard import scaling', () => {
     expect(dashboards.race.widgets[0].scale).toBe(125);
     expect(dashboards.race.widgets[0].config).not.toHaveProperty('scale');
     expect(mocks.refresh).toHaveBeenCalledWith(dashboards.race);
+  });
+});
+
+describe('inputs from a renderer', () => {
+  it('refuses to reset on anything that is not a flag', () => {
+    expect(() =>
+      mocks.handlers.get('resetDashboard')?.(null, 'everything')
+    ).toThrow(TypeError);
+  });
+
+  it('refuses to save an image that is not bytes', async () => {
+    await expect(
+      mocks.handlers.get('saveGarageCoverImage')?.(null, [300, 'x'])
+    ).rejects.toThrow(TypeError);
+    expect(mocks.writeData).not.toHaveBeenCalled();
+  });
+
+  it('refuses to read an image from something that is not a name', async () => {
+    await expect(
+      mocks.handlers.get('getPlayerIconImageAsDataUrl')?.(null, 42)
+    ).rejects.toThrow(TypeError);
+  });
+
+  it('refuses driver tags that are not settings', () => {
+    expect(() =>
+      mocks.handlers.get('saveDriverTagSettings')?.(null, 'not tags')
+    ).toThrow(TypeError);
+    expect(mocks.saveDriverTagSettings).not.toHaveBeenCalled();
+  });
+
+  it('refuses to save a dashboard for a profile it does not keep', () => {
+    mocks.listeners.get('saveDashboard')?.(
+      null,
+      { widgets: [] },
+      {
+        profileId: 'ghost',
+      }
+    );
+
+    expect(mocks.writeData).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
   });
 });

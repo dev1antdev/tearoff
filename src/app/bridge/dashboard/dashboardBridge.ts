@@ -58,6 +58,27 @@ import { Analytics } from '../../analytics';
 import logger from '../../logger';
 import { settingsTargetOf } from './settingsTarget';
 
+/** A flag a renderer sends: anything but a boolean is not the call we make. */
+const booleanOrThrow = (value: unknown, channel: string): boolean => {
+  if (typeof value !== 'boolean') {
+    throw new TypeError(`Invalid value for ${channel}`);
+  }
+  return value;
+};
+
+/** An image the renderer sends as bytes: integers 0-255, of a sane size. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const imageBytesOrThrow = (value: unknown, channel: string): Uint8Array => {
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_IMAGE_BYTES ||
+    !value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
+  ) {
+    throw new TypeError(`Invalid image for ${channel}`);
+  }
+  return new Uint8Array(value as number[]);
+};
+
 const PROFILE_TRIGGER_KEYS: ProfileTriggerKey[] = [
   ...SESSION_PROFILE_KEYS,
   SPOTTING_TRIGGER_KEY,
@@ -341,6 +362,16 @@ export async function publishDashboardUpdates(
         logger.warn('[saveDashboard] Imported JSON is not a dashboard export');
         return;
       }
+      if (
+        options?.profileId !== undefined &&
+        (typeof options.profileId !== 'string' ||
+          !Object.hasOwn(listDashboards(), options.profileId))
+      ) {
+        // The window names the profile whose page it is, and that profile is
+        // one this app keeps: a name of its own invention is not written.
+        logger.warn('[saveDashboard] Refused: unknown profile');
+        return;
+      }
       const dashboard = options?.forceReload
         ? withDashboardDefaults(savedDashboard)
         : savedDashboard;
@@ -389,9 +420,12 @@ export async function publishDashboardUpdates(
     event.sender.send('dashboardUpdated', merged);
   });
 
-  ipcMain.handle('resetDashboard', (_, resetEverything: boolean) => {
+  ipcMain.handle('resetDashboard', (_, resetEverything: unknown) => {
     const currentProfileId = getCurrentProfileId();
-    const result = resetDashboard(resetEverything, currentProfileId);
+    const result = resetDashboard(
+      booleanOrThrow(resetEverything, 'resetDashboard'),
+      currentProfileId
+    );
     overlayManager.forceRefreshOverlays(result);
     return result;
   });
@@ -419,10 +453,11 @@ export async function publishDashboardUpdates(
     return overlayManager.getVersion();
   });
 
-  ipcMain.handle('saveGarageCoverImage', async (_, buffer: number[]) => {
+  ipcMain.handle('saveGarageCoverImage', async (_, buffer: unknown) => {
     try {
-      const uint8Array = new Uint8Array(buffer);
-      return await saveGarageCoverImage(uint8Array);
+      return await saveGarageCoverImage(
+        imageBytesOrThrow(buffer, 'saveGarageCoverImage')
+      );
     } catch (err) {
       logger.error('[Bridge] Error saving garage cover image:', err);
       throw err;
@@ -431,7 +466,12 @@ export async function publishDashboardUpdates(
 
   ipcMain.handle(
     'getGarageCoverImageAsDataUrl',
-    async (_, imagePath: string) => {
+    async (_, imagePath: unknown) => {
+      if (typeof imagePath !== 'string' || imagePath.length > 1024) {
+        throw new TypeError(
+          'Invalid image path for getGarageCoverImageAsDataUrl'
+        );
+      }
       try {
         return await getGarageCoverImageAsDataUrl(imagePath);
       } catch (err) {
@@ -441,10 +481,11 @@ export async function publishDashboardUpdates(
     }
   );
 
-  ipcMain.handle('savePlayerIconImage', async (_, buffer: number[]) => {
+  ipcMain.handle('savePlayerIconImage', async (_, buffer: unknown) => {
     try {
-      const uint8Array = new Uint8Array(buffer);
-      return await savePlayerIconImage(uint8Array);
+      return await savePlayerIconImage(
+        imageBytesOrThrow(buffer, 'savePlayerIconImage')
+      );
     } catch (err) {
       logger.error('[Bridge] Error saving player icon image:', err);
       throw err;
@@ -453,7 +494,12 @@ export async function publishDashboardUpdates(
 
   ipcMain.handle(
     'getPlayerIconImageAsDataUrl',
-    async (_, imagePath: string) => {
+    async (_, imagePath: unknown) => {
+      if (typeof imagePath !== 'string' || imagePath.length > 1024) {
+        throw new TypeError(
+          'Invalid image path for getPlayerIconImageAsDataUrl'
+        );
+      }
       try {
         return await getPlayerIconImageAsDataUrl(imagePath);
       } catch (err) {
@@ -468,8 +514,8 @@ export async function publishDashboardUpdates(
     return getAnalyticsOptOutStorage();
   });
 
-  ipcMain.handle('setAnalyticsOptOut', (_, optOut: boolean) => {
-    setAnalyticsOptOutStorage(optOut);
+  ipcMain.handle('setAnalyticsOptOut', (_, optOut: unknown) => {
+    setAnalyticsOptOutStorage(booleanOrThrow(optOut, 'setAnalyticsOptOut'));
     analytics.capture({
       event: 'analytics_opt_out_changed',
       properties: {
@@ -480,8 +526,8 @@ export async function publishDashboardUpdates(
 
   ipcMain.handle('getCycleProfiles', () => getCycleProfilesStorage());
 
-  ipcMain.handle('setCycleProfiles', (_, enabled: boolean) =>
-    setCycleProfilesStorage(enabled)
+  ipcMain.handle('setCycleProfiles', (_, enabled: unknown) =>
+    setCycleProfilesStorage(booleanOrThrow(enabled, 'setCycleProfiles'))
   );
 
   ipcMain.handle('getSessionProfileMap', () => getSessionProfileMapStorage());
@@ -492,8 +538,8 @@ export async function publishDashboardUpdates(
 
   ipcMain.handle('getShowProfileBanner', () => getShowProfileBannerStorage());
 
-  ipcMain.handle('setShowProfileBanner', (_, enabled: boolean) =>
-    setShowProfileBannerStorage(enabled)
+  ipcMain.handle('setShowProfileBanner', (_, enabled: unknown) =>
+    setShowProfileBannerStorage(booleanOrThrow(enabled, 'setShowProfileBanner'))
   );
 
   // Profile management IPC handlers
@@ -567,7 +613,14 @@ export async function publishDashboardUpdates(
     return getProfile(currentProfileId);
   });
 
-  ipcMain.handle('getDashboardForProfile', async (_, profileId: string) => {
+  ipcMain.handle('getDashboardForProfile', async (_, profileId: unknown) => {
+    if (
+      typeof profileId !== 'string' ||
+      profileId.length === 0 ||
+      profileId.length > 64
+    ) {
+      throw new TypeError('Invalid profile id');
+    }
     const dashboard = await dashboardBridge.getDashboardForProfile(profileId);
     if (!dashboard) return dashboard;
     return mergeDriverTagsIntoLayout(dashboard, getDriverTagSettings());
@@ -575,12 +628,26 @@ export async function publishDashboardUpdates(
 
   ipcMain.handle(
     'updateProfileTheme',
-    (
-      _,
-      profileId: string,
-      themeSettings: DashboardProfile['themeSettings']
-    ) => {
-      updateProfileTheme(profileId, themeSettings);
+    (_, profileId: unknown, themeSettings: unknown) => {
+      if (
+        typeof profileId !== 'string' ||
+        profileId.length === 0 ||
+        profileId.length > 64
+      ) {
+        throw new TypeError('Invalid profile id');
+      }
+      if (
+        themeSettings !== undefined &&
+        (themeSettings === null ||
+          typeof themeSettings !== 'object' ||
+          Array.isArray(themeSettings))
+      ) {
+        throw new TypeError('Invalid theme settings');
+      }
+      updateProfileTheme(
+        profileId,
+        themeSettings as DashboardProfile['themeSettings']
+      );
 
       // If updating the current profile, force refresh overlays
       const currentProfileId = getCurrentProfileId();
@@ -658,9 +725,9 @@ export async function publishDashboardUpdates(
     return withDashboardDefaults(parsed);
   });
 
-  ipcMain.handle('autostart:set', (_event, enabled: boolean) => {
+  ipcMain.handle('autostart:set', (_event, enabled: unknown) => {
     app.setLoginItemSettings({
-      openAtLogin: enabled,
+      openAtLogin: booleanOrThrow(enabled, 'autostart:set'),
     });
 
     return app.getLoginItemSettings().openAtLogin;
@@ -674,14 +741,18 @@ export async function publishDashboardUpdates(
     return getEditableDriverTagSettings();
   });
 
-  ipcMain.handle('saveDriverTagSettings', (_, settings: DriverTagSettings) => {
-    saveDriverTagSettings(settings);
+  ipcMain.handle('saveDriverTagSettings', (_, settings: unknown) => {
+    const checked = normalizeDriverTagSettings(settings);
+    if (checked === undefined) {
+      throw new TypeError('Invalid driver tag settings');
+    }
+    saveDriverTagSettings(checked);
 
     // Refresh Electron overlay windows (active profile only)
     const currentProfileId = getCurrentProfileId();
     const currentDashboard = getDashboard(currentProfileId);
     if (currentDashboard) {
-      const merged = mergeDriverTagsIntoLayout(currentDashboard, settings);
+      const merged = mergeDriverTagsIntoLayout(currentDashboard, checked);
       overlayManager.publishMessage('dashboardUpdated', merged);
     }
 
@@ -690,7 +761,7 @@ export async function publishDashboardUpdates(
     listProfiles().forEach((profile) => {
       const dashboard = getDashboard(profile.id);
       if (!dashboard) return;
-      const merged = mergeDriverTagsIntoLayout(dashboard, settings);
+      const merged = mergeDriverTagsIntoLayout(dashboard, checked);
       dashboardUpdateCallbacks.forEach((callback) => {
         try {
           callback(merged, profile.id);
