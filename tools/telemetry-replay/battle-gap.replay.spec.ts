@@ -20,6 +20,8 @@ const tapeAvailable = await stat(tapePath).then(
 describe.skipIf(!tapeAvailable)('Battle gaps over the curated tape', () => {
   it.each([1, 10])(
     'has a previous gap and changing delta at %sx',
+    // The same ten-minute tape the other replay specs use, read twice over.
+    { timeout: 120_000 },
     async (speed) => {
       const lifecycle = createSessionLifecycle();
       const persistence = {
