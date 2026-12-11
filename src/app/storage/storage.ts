@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import logger from '../logger';
+import { createDebouncedAtomicWriter } from './debouncedAtomicWriter';
 
 // Resolved on first use, not at import: a module that only reads a test's
 // file must not need Electron ready before it can be imported.
@@ -12,15 +13,21 @@ const configFile = (): string =>
 
 type Contents = Record<string, unknown>;
 
-// Latest known contents per file, so a stale disk snapshot never overwrites a
-// newer value written by another writer. Writes are serialized per file.
+// Latest known contents per file. Reads are served from here, never from the
+// disk: a file is read once, at startup, and then only written.
 const cache = new Map<string, Contents>();
-const writeQueue = new Map<string, Promise<void>>();
-// writeDataAsync calls that have not finished yet, including ones still
-// reading the file and so not yet in writeQueue.
-const pendingAsyncWrites = new Set<Promise<void>>();
+const writers = new Map<
+  string,
+  ReturnType<typeof createDebouncedAtomicWriter>
+>();
 
 const backupPath = (filePath: string) => `${filePath}.bak`;
+
+const isMissingFile = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'code' in error &&
+  error.code === 'ENOENT';
 
 /**
  * Keeps the file that was last known to parse, beside the file itself.
@@ -28,15 +35,6 @@ const backupPath = (filePath: string) => `${filePath}.bak`;
  * A copy rather than a move: a crash while copying leaves the main file
  * untouched, so the writer never has to choose between the old file and none.
  */
-const keepBackupSync = (filePath: string): void => {
-  try {
-    if (fs.existsSync(filePath))
-      fs.copyFileSync(filePath, backupPath(filePath));
-  } catch (error) {
-    logger.warn('Could not keep a backup of %s', filePath, error);
-  }
-};
-
 const keepBackup = async (filePath: string): Promise<void> => {
   try {
     await fsp.copyFile(filePath, backupPath(filePath));
@@ -54,19 +52,6 @@ const keepBackup = async (filePath: string): Promise<void> => {
  * truncated one. The previous file is copied aside first as a last resort for
  * the read path.
  */
-export const writeFileAtomicallySync = (
-  filePath: string,
-  contents: string
-): void => {
-  const tempPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tempPath, contents, 'utf8');
-  keepBackupSync(filePath);
-  fs.renameSync(tempPath, filePath);
-};
-
-export const writeJsonFile = (filePath: string, value: unknown): void =>
-  writeFileAtomicallySync(filePath, JSON.stringify(value));
-
 export const writeFileAtomically = async (
   filePath: string,
   contents: string
@@ -77,76 +62,20 @@ export const writeFileAtomically = async (
   await fsp.rename(tempPath, filePath);
 };
 
-const persist = (filePath: string): Promise<void> =>
-  writeFileAtomically(filePath, JSON.stringify(cache.get(filePath)));
-
-export const writeData = (
-  key: string,
-  value: unknown,
-  filePath: string = configFile()
-) => {
-  const contents = cache.get(filePath) ?? parseData(filePath);
-  contents[key] = value;
-  cache.set(filePath, contents);
-  writeFileAtomicallySync(filePath, JSON.stringify(contents));
-  // An async write still in flight may land after this one with older data;
-  // queue a rewrite of the latest contents behind it.
-  if (writeQueue.has(filePath)) {
-    persist(filePath).catch((error) =>
-      logger.warn('Failed to rewrite config file', error)
-    );
+/** Writes waiting behind the debounce for one file. */
+const writerFor = (filePath: string) => {
+  let writer = writers.get(filePath);
+  if (!writer) {
+    writer = createDebouncedAtomicWriter({
+      filePath,
+      serialize: () => JSON.stringify(cache.get(filePath) ?? {}),
+      onBeforeRename: () => keepBackup(filePath),
+      onSuccess: () => undefined,
+      onError: (error) => logger.warn('Failed to write config file', error),
+    });
+    writers.set(filePath, writer);
   }
-};
-
-/**
- * Async counterpart of writeData for writes that are not on a startup path.
- * Writes to the same file are serialized and always persist the latest
- * contents, so only `key` changes.
- */
-export const writeDataAsync = (
-  key: string,
-  value: unknown,
-  filePath: string = configFile()
-): Promise<void> => {
-  const pending = writeDataAsyncInner(key, value, filePath);
-  const tracked = pending.catch(() => undefined);
-  pendingAsyncWrites.add(tracked);
-  void tracked.then(() => pendingAsyncWrites.delete(tracked));
-  return pending;
-};
-
-/**
- * Resolves once every writeDataAsync started so far has reached disk. Call on
- * shutdown so the process cannot exit while config.json is mid-write.
- */
-export const flushStorageWritesOnShutdown = async (): Promise<void> => {
-  while (pendingAsyncWrites.size > 0) {
-    await Promise.all([...pendingAsyncWrites]);
-  }
-  await Promise.all([...writeQueue.values()]);
-};
-
-const writeDataAsyncInner = async (
-  key: string,
-  value: unknown,
-  filePath: string
-): Promise<void> => {
-  const loaded = cache.has(filePath)
-    ? undefined
-    : await parseDataAsync(filePath);
-  // Re-check after the await: another writer may have populated the cache.
-  const contents = cache.get(filePath) ?? loaded ?? {};
-  contents[key] = value;
-  cache.set(filePath, contents);
-  await persist(filePath);
-};
-
-export const readData = <T>(
-  key: string,
-  filePath: string = configFile()
-): T | undefined => {
-  const contents = cache.get(filePath) ?? parseData(filePath);
-  return contents[key] as T;
+  return writer;
 };
 
 const toContents = (raw: unknown): Contents => {
@@ -156,12 +85,6 @@ const toContents = (raw: unknown): Contents => {
   logger.warn('Config file does not contain an object');
   return {};
 };
-
-const isMissingFile = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  error.code === 'ENOENT';
 
 // Files already said to be missing. A first start reads the same file
 // several times before its first value is written.
@@ -189,71 +112,121 @@ const reportReadFailure = (filePath: string, error: unknown): void => {
  * The last copy that still parses, when the file itself no longer does.
  *
  * A file cut short by a crash or a full disk is the case this exists for. The
- * recovered contents are written back over the broken file, so the next save
- * starts from what the user had rather than from the defaults.
+ * recovered contents are written back over the broken file once, so the next
+ * save starts from what the user had rather than from the defaults.
  */
-const recoverFromBackup = (filePath: string): Contents | undefined => {
+const recoverFromBackupAtStartup = (filePath: string): Contents | undefined => {
+  let contents: Contents;
   try {
-    const contents = toContents(
+    contents = toContents(
       JSON.parse(fs.readFileSync(backupPath(filePath), 'utf8'))
     );
-    logger.warn(
-      '%s could not be read: restored the last good copy from its backup',
-      path.basename(filePath)
-    );
-    writeFileAtomicallySync(filePath, JSON.stringify(contents));
-    return contents;
   } catch {
     return undefined;
   }
+  logger.warn(
+    '%s could not be read: restored the last good copy from its backup',
+    path.basename(filePath)
+  );
+  return contents;
 };
 
-const recoverFromBackupAsync = async (
-  filePath: string
-): Promise<Contents | undefined> => {
+/**
+ * Reads a file into the cache, once.
+ *
+ * The only synchronous disk read left in storage, and it runs before the app
+ * is ready: the Chromium switches and the overlay's visibility are decided
+ * before `whenReady`, and both need config.json. Every later read is served
+ * from `cache`, so nothing on a runtime path touches the disk.
+ */
+export const loadDataFileAtStartup = (
+  filePath: string = configFile()
+): void => {
   try {
-    const contents = toContents(
-      JSON.parse(await fsp.readFile(backupPath(filePath), 'utf8'))
+    cache.set(
+      filePath,
+      toContents(JSON.parse(fs.readFileSync(filePath, 'utf8')))
     );
-    logger.warn(
-      '%s could not be read: restored the last good copy from its backup',
-      path.basename(filePath)
-    );
-    await writeFileAtomically(filePath, JSON.stringify(contents));
-    return contents;
-  } catch {
+  } catch (error) {
+    if (isMissingFile(error)) {
+      reportReadFailure(filePath, error);
+      cache.set(filePath, {});
+      return;
+    }
+    const recovered = recoverFromBackupAtStartup(filePath);
+    if (recovered) {
+      cache.set(filePath, recovered);
+      writerFor(filePath).schedule();
+      return;
+    }
+    reportReadFailure(filePath, error);
+    cache.set(filePath, {});
+  }
+};
+
+/** Reads config.json once, before anything can ask for a setting. */
+export const loadConfigFileAtStartup = (): void => loadDataFileAtStartup();
+
+// Files read or written before they were loaded. A programming error, said
+// once per file rather than on every access.
+const reportedUnloaded = new Set<string>();
+const reportUnloaded = (filePath: string, action: string): void => {
+  if (reportedUnloaded.has(filePath)) return;
+  reportedUnloaded.add(filePath);
+  logger.warn(
+    '%s was %s before it was loaded; will not use what was on disk',
+    path.basename(filePath),
+    action
+  );
+};
+
+const contentsForWrite = (filePath: string): Contents => {
+  const contents = cache.get(filePath);
+  if (contents) return contents;
+  reportUnloaded(filePath, 'written');
+  return {};
+};
+
+export const writeData = (
+  key: string,
+  value: unknown,
+  filePath: string = configFile()
+): void => {
+  const contents = contentsForWrite(filePath);
+  contents[key] = value;
+  cache.set(filePath, contents);
+  writerFor(filePath).schedule();
+};
+
+/**
+ * Async counterpart of writeData for writes that are awaited. Writes to the
+ * same file are serialized and always persist the latest contents.
+ */
+export const writeDataAsync = async (
+  key: string,
+  value: unknown,
+  filePath: string = configFile()
+): Promise<void> => {
+  writeData(key, value, filePath);
+  await writerFor(filePath).flush();
+};
+
+/**
+ * Resolves once every write started so far has reached disk. Call on
+ * shutdown so the process cannot exit while config.json is mid-write.
+ */
+export const flushStorageWritesOnShutdown = async (): Promise<void> => {
+  await Promise.all([...writers.values()].map((writer) => writer.flush()));
+};
+
+export const readData = <T>(
+  key: string,
+  filePath: string = configFile()
+): T | undefined => {
+  const contents = cache.get(filePath);
+  if (!contents) {
+    reportUnloaded(filePath, 'read');
     return undefined;
   }
-};
-
-const parseDataAsync = async (filePath: string): Promise<Contents> => {
-  try {
-    const data = await fsp.readFile(filePath, 'utf8');
-    return toContents(JSON.parse(data));
-  } catch (error) {
-    if (isMissingFile(error)) {
-      reportReadFailure(filePath, error);
-      return {};
-    }
-    const recovered = await recoverFromBackupAsync(filePath);
-    if (recovered) return recovered;
-    reportReadFailure(filePath, error);
-    return {};
-  }
-};
-
-const parseData = (filePath: string): Contents => {
-  try {
-    const data = fs.readFileSync(filePath, 'utf8');
-    return toContents(JSON.parse(data));
-  } catch (error) {
-    if (isMissingFile(error)) {
-      reportReadFailure(filePath, error);
-      return {};
-    }
-    const recovered = recoverFromBackup(filePath);
-    if (recovered) return recovered;
-    reportReadFailure(filePath, error);
-    return {};
-  }
+  return contents[key] as T;
 };

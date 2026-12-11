@@ -284,7 +284,7 @@ export const dashboardBridge: DashboardBridge = {
     return getEditableDriverTagSettings();
   },
   saveDriverTagSettings: async (settings: DriverTagSettings) => {
-    saveDriverTagSettings(settings);
+    await saveDriverTagSettings(settings);
   },
   openWidgetSettings: async () => {
     // Not used by component server
@@ -741,12 +741,12 @@ export async function publishDashboardUpdates(
     return getEditableDriverTagSettings();
   });
 
-  ipcMain.handle('saveDriverTagSettings', (_, settings: unknown) => {
+  ipcMain.handle('saveDriverTagSettings', async (_, settings: unknown) => {
     const checked = normalizeDriverTagSettings(settings);
     if (checked === undefined) {
       throw new TypeError('Invalid driver tag settings');
     }
-    saveDriverTagSettings(checked);
+    await saveDriverTagSettings(checked);
 
     // Refresh Electron overlay windows (active profile only)
     const currentProfileId = getCurrentProfileId();

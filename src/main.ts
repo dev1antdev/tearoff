@@ -36,6 +36,7 @@ import {
   setLmuGameFolder,
   setLmuSetupAutoInstall,
 } from './app/storage/appSettings';
+import { loadDriverTagSettings } from './app/storage/driverTagSettings';
 import { createOverlayVisibility } from './app/overlayVisibility';
 import { watchGamePause } from './app/overlayPauseWatch';
 import { setupOverlayVisibilityBridge } from './app/bridge/overlayVisibilityBridge';
@@ -66,6 +67,7 @@ import { onAnalyticsOptOutChanged } from './app/storage/analytics';
 import { setupKeybindingsBridge } from './app/bridge/keybindingsBridge';
 import { setupLogBridge } from './app/bridge/logBridge';
 import { setupPersonalBestLapTimesBridge } from './app/bridge/personalBestLapTimesBridge';
+import { personalBestDatabase } from './app/storage/personalBestLapTimes';
 import {
   getGarage61SearchInfoFromSession,
   setupLapTraceBridge,
@@ -99,7 +101,10 @@ import {
   flushGarage61SearchSessionOnShutdown,
   saveGarage61SearchSession,
 } from './app/storage/garage61SearchSession';
-import { flushStorageWritesOnShutdown } from './app/storage/storage';
+import {
+  flushStorageWritesOnShutdown,
+  loadConfigFileAtStartup,
+} from './app/storage/storage';
 import {
   initializeSettingsWindowBounds,
   flushSettingsWindowBoundsOnShutdown,
@@ -242,6 +247,10 @@ if (app.getName() === 'tearoff') {
     `[update] Auto-update disabled for non-official build "${app.getName()}"`
   );
 }
+
+// config.json is read once here, before anything else runs: Chromium switches
+// and overlay visibility are decided before `whenReady`, and both are settings.
+loadConfigFileAtStartup();
 
 const overlayManager = new OverlayManager();
 const analytics = new Analytics();
@@ -938,6 +947,10 @@ void app.whenReady().then(async () => {
   await initializeSettingsWindowBounds();
   // Likewise read before a dashboard can open the Pit Wall window.
   await initializePitWallWindowBounds();
+  // Read once here; the dashboard merge that runs on every broadcast reads it.
+  await loadDriverTagSettings();
+  // Read before the reference recorder or the standings ask for a lap.
+  await validateReferenceLapFile();
 
   if (perfRun.enabled) {
     log.info('[PerfRun] Configuration', perfRun);
@@ -984,9 +997,6 @@ void app.whenReady().then(async () => {
   setupTapeReplayBridge(getCurrentBridge);
   if (process.env.IRDASHIES_TELEMETRY_REPLAY) createTapeReplayWindow();
 
-  // Perform one-time cleanup of old reference laps
-  validateReferenceLapFile();
-
   const bridge = getCurrentBridge();
 
   // Setup IPC bridges
@@ -995,7 +1005,7 @@ void app.whenReady().then(async () => {
   setupWindowVisibilityBridge();
   const disposeWidgetPreviews = setupWidgetPreviewBridge(runtimePerfMetrics);
   app.once('will-quit', disposeWidgetPreviews);
-  fuelDatabase = setupFuelCalculatorBridge();
+  fuelDatabase = await setupFuelCalculatorBridge();
   const pitLaneBridge = setupPitLaneBridge(overlayManager, channelBus);
   setupPersonalBestLapTimesBridge();
   setupLapTraceBridge(overlayManager);
@@ -1248,7 +1258,8 @@ app.on('quit', () => {
   analytics.shutdown();
 });
 
-let fuelDatabase: ReturnType<typeof setupFuelCalculatorBridge> | undefined;
+let fuelDatabase:
+  Awaited<ReturnType<typeof setupFuelCalculatorBridge>> | undefined;
 
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000;
 
@@ -1282,6 +1293,7 @@ const handleBeforeQuit = createBeforeQuitHandler({
       flushLapTracesOnShutdown(),
       flushPitLaneDataOnShutdown(),
       flushReferenceLapsOnShutdown(),
+      personalBestDatabase.flush(),
       closeLapLibraryOnShutdown(),
       fuelDatabase?.flush(),
       flushIncidentsOnShutdown(),

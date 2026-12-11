@@ -1,6 +1,6 @@
 import { app } from 'electron';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
-import fs from 'node:fs';
 import type { FuelLapData } from '../../types';
 import logger from '../logger';
 import { isTapeReplaySource } from '../tapeReplaySource';
@@ -16,9 +16,21 @@ interface FuelStorageFormat {
   settings: Record<string, { qualifyMax: number | null }>;
 }
 
+const isFuelStorageFormat = (value: unknown): value is FuelStorageFormat => {
+  const format = value as FuelStorageFormat;
+  return (
+    typeof format === 'object' &&
+    format !== null &&
+    typeof format.laps === 'object' &&
+    format.laps !== null &&
+    typeof format.settings === 'object' &&
+    format.settings !== null
+  );
+};
+
 export class FuelDatabase {
   private filePath: string;
-  private data: FuelStorageFormat;
+  private data: FuelStorageFormat = { laps: {}, settings: {} };
   private contextOrder: Set<string>;
   /**
    * False while a tape plays. Its laps are somebody's old session: they are
@@ -30,11 +42,45 @@ export class FuelDatabase {
 
   // Ten laps per context, at most 500 track/car contexts.
   private writer: ReturnType<typeof createDebouncedAtomicWriter>;
+  /** Resolves once the saved fuel data is in memory. */
+  public readonly ready: Promise<void>;
 
   constructor() {
     const dataPath = app.getPath('userData');
     this.filePath = path.join(dataPath, 'fuel_data.json');
-    this.data = this.load();
+    this.contextOrder = new Set();
+    this.writer = createDebouncedAtomicWriter({
+      filePath: this.filePath,
+      serialize: () => JSON.stringify(this.data, null, 2),
+      onSuccess: () => reportStorageResult('fuel'),
+      onError: (error) => {
+        logger.error(
+          '[FuelDatabase] Failed to save data:',
+          storageErrorCode(error)
+        );
+        reportStorageResult('fuel', error);
+      },
+    });
+    this.ready = this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const content = await fsp.readFile(this.filePath, 'utf-8');
+      const parsed: unknown = JSON.parse(content);
+      if (!isFuelStorageFormat(parsed)) {
+        throw new TypeError('fuel_data.json does not hold fuel history');
+      }
+      this.data = parsed;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        logger.warn(
+          '[FuelDatabase] Failed to load fuel_data.json:',
+          storageErrorCode(e)
+        );
+      }
+      this.data = { laps: {}, settings: {} };
+    }
     // Legacy files have no shared ordering; start with their insertion order.
     this.contextOrder = new Set([
       ...Object.keys(this.data.laps),
@@ -48,33 +94,6 @@ export class FuelDatabase {
         }
       }
     }
-    this.writer = createDebouncedAtomicWriter({
-      filePath: this.filePath,
-      serialize: () => JSON.stringify(this.data, null, 2),
-      onSuccess: () => reportStorageResult('fuel'),
-      onError: (error) => {
-        logger.error(
-          '[FuelDatabase] Failed to save data:',
-          storageErrorCode(error)
-        );
-        reportStorageResult('fuel', error);
-      },
-    });
-  }
-
-  private load(): FuelStorageFormat {
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const content = fs.readFileSync(this.filePath, 'utf-8');
-        return JSON.parse(content);
-      }
-    } catch (e) {
-      logger.warn(
-        '[FuelDatabase] Failed to load fuel_data.json:',
-        storageErrorCode(e)
-      );
-    }
-    return { laps: {}, settings: {} };
   }
 
   private save(contextKey?: string) {

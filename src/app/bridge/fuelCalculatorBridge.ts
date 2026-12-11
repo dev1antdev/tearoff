@@ -24,9 +24,12 @@ const carNameOrThrow = (value: unknown, channel: string): string => {
   return value;
 };
 
-export const setupFuelCalculatorBridge = () => {
+export const setupFuelCalculatorBridge = async () => {
   // Initialize Fuel Database
   const fuelDb = new FuelDatabase();
+  // The history is read from disk once; no handler may answer from the empty
+  // object that is there before it lands.
+  await fuelDb.ready;
 
   ipcMain.handle(
     'fuel:getHistoricalLaps',

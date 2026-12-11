@@ -30,10 +30,11 @@ vi.mock('electron', () => ({
 describe('FuelDatabase', () => {
   let db: FuelDatabase;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fs.rmSync(testDir, { recursive: true, force: true });
     fs.mkdirSync(testDir, { recursive: true });
     db = new FuelDatabase();
+    await db.ready;
   });
 
   afterEach(async () => {
@@ -196,6 +197,7 @@ describe('FuelDatabase', () => {
     expect(db.getQualifyMax(0, 'car')).toBeNull();
     await db.flush();
     const reloaded = new FuelDatabase();
+    await reloaded.ready;
     expect(reloaded.getLaps(500, 'car')).toHaveLength(1);
     expect(reloaded.getQualifyMax(0, 'car')).toBeNull();
   });
@@ -210,6 +212,7 @@ describe('FuelDatabase', () => {
     db.saveLap(1, 'car', lap);
     await db.flush();
     db = new FuelDatabase();
+    await db.ready;
     db.saveQualifyMax(500, 'car', 3);
     db.saveLap(501, 'car', lap);
     expect(db.getLaps(0, 'car')).toHaveLength(1);
@@ -238,6 +241,7 @@ describe('FuelDatabase', () => {
       it('keeps the tape laps for the run and writes no file', async () => {
         vi.stubEnv(tapeVariable, 'session.tape');
         db = new FuelDatabase();
+        await db.ready;
         db.saveLap(1, 'car', lap);
         db.saveQualifyMax(1, 'car', 2.5);
         await db.flush();
@@ -255,6 +259,7 @@ describe('FuelDatabase', () => {
 
         vi.stubEnv(tapeVariable, 'session.tape');
         db = new FuelDatabase();
+        await db.ready;
         db.saveLap(1, 'car', { ...lap, lapNumber: 8 });
         db.clearLaps(2, 'other-car');
         await db.flush();
@@ -276,6 +281,7 @@ describe('FuelDatabase', () => {
       JSON.stringify({ laps: {}, settings })
     );
     db = new FuelDatabase();
+    await db.ready;
     db.saveLap(500, 'car', lap);
     await db.flush();
     expect(db.getLaps(500, 'car')).toHaveLength(1);

@@ -1,9 +1,8 @@
 import { ReferenceLap } from '@irdashies/types';
 import { app } from 'electron';
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import logger from '../logger';
-import { readData } from './storage';
 import { createDebouncedAtomicWriter } from './debouncedAtomicWriter';
 import { reportStorageResult, storageErrorCode } from './storageStatus';
 
@@ -15,19 +14,36 @@ const MAX_REFERENCE_LAPS = 500;
 const VERSION = '1.0.0';
 
 /**
- * In-memory cache of all reference laps, lazy-loaded from disk on first
- * access. Eliminates the per-call read+parse+revive cost that previously
- * scanned the entire reference-lap database on every fetch and save.
+ * In-memory cache of all reference laps, loaded from disk once at startup by
+ * `validateReferenceLapFile`. Reads never touch the disk.
  */
-let cache: Map<string, ReferenceLap> | null = null;
+let cache = new Map<string, ReferenceLap>();
 
-/** Startup migration: only replace old data after a complete successful write. */
-export const validateReferenceLapFile = () => {
-  if (readData<string>('version', filePath) !== VERSION) {
-    cache = new Map();
-    writer.schedule();
-  } else {
-    loadCache();
+/** Startup load: replaces old data only after a complete successful write. */
+export const validateReferenceLapFile = async (): Promise<void> => {
+  const { version, laps } = await readFileAtStartup();
+  cache = version === VERSION ? new Map(laps) : new Map();
+  if (version !== VERSION) writer.schedule();
+};
+
+const readFileAtStartup = async (): Promise<{
+  version: unknown;
+  laps: [string, ReferenceLap][];
+}> => {
+  try {
+    const parsed = JSON.parse(
+      await fsp.readFile(filePath, 'utf8'),
+      reviver
+    ) as Record<string, unknown>;
+    return {
+      version: parsed.version,
+      laps: Object.entries(parsed)
+        .filter(([key]) => key !== 'version')
+        .slice(-MAX_REFERENCE_LAPS) as [string, ReferenceLap][],
+    };
+  } catch (error) {
+    logger.warn('Failed to read referenceLaps.json:', storageErrorCode(error));
+    return { version: undefined, laps: [] };
   }
 };
 
@@ -73,25 +89,9 @@ const replacer = (key: string, value: unknown): unknown => {
 };
 
 /**
- * Lazy-load the file into the in-memory cache on first access. Synchronous
- * by design — this runs once at startup, which is permitted by R6.1.
+ * The cache the writers and readers share. Filled once at startup.
  */
-const loadCache = (): Map<string, ReferenceLap> => {
-  if (cache) return cache;
-  try {
-    const data = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(data, reviver) as Record<string, ReferenceLap>;
-    cache = new Map(
-      Object.entries(parsed)
-        .filter(([key]) => key !== 'version')
-        .slice(-MAX_REFERENCE_LAPS)
-    );
-  } catch (error) {
-    logger.warn('Failed to read referenceLaps.json:', storageErrorCode(error));
-    cache = new Map();
-  }
-  return cache;
-};
+const loadCache = (): Map<string, ReferenceLap> => cache;
 
 const createWriter = () =>
   createDebouncedAtomicWriter({
@@ -105,7 +105,7 @@ const createWriter = () =>
     onSuccess: () => {
       reportStorageResult('referenceLaps');
       logger.info(
-        `[Main] Reference laps written to disk (${cache?.size ?? 0} entries)`
+        `[Main] Reference laps written to disk (${cache.size} entries)`
       );
     },
     onError: (error) => {
@@ -119,7 +119,7 @@ const createWriter = () =>
 let writer = createWriter();
 
 /**
- * Read all reference lap data from cache (lazy-loaded on first call).
+ * Read all reference lap data from the cache loaded at startup.
  * Returns a fresh plain-object copy to preserve the previous external
  * contract for any caller that expects a mutable Record.
  */
@@ -193,6 +193,6 @@ export const __awaitPendingWrite = async (): Promise<void> => {
  */
 export const __resetForTests = (): void => {
   writer.cancel();
-  cache = null;
+  cache = new Map();
   writer = createWriter();
 };

@@ -256,7 +256,7 @@ describe('LMU track map', () => {
     expect(map?.active.trackPathPoints).toHaveLength(512);
   });
 
-  it('matches TinyPedal SVG names without accents or punctuation', () => {
+  it('matches TinyPedal SVG names without accents or punctuation', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tinypedal-'));
     temporaryDirectories.push(directory);
     const points = Array.from(
@@ -269,7 +269,8 @@ describe('LMU track map', () => {
     );
 
     expect(
-      findTinyPedalTrackMap('Autodromo Jose Carlos Pace', [directory])?.filePath
+      (await findTinyPedalTrackMap('Autodromo Jose Carlos Pace', [directory]))
+        ?.filePath
     ).toBe(path.join(directory, 'Autódromo José Carlos Pace.svg'));
   });
 
@@ -348,7 +349,7 @@ describe('LMU track map', () => {
     ).toBe(true);
   });
 
-  it('loads storage before bundled maps and bundled maps before TinyPedal', () => {
+  it('loads storage before bundled maps and bundled maps before TinyPedal', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'irdashies-lmu-'));
     temporaryDirectories.push(directory);
     const storage = new LmuTrackMapStorage(path.join(directory, 'maps.json'));
@@ -360,7 +361,7 @@ describe('LMU track map', () => {
       ],
       1000
     );
-    storage.save('Silverstone Circuit', stored);
+    await storage.save('Silverstone Circuit', stored);
     const points = Array.from(
       { length: 20 },
       (_, index) => `${index},${index % 2}`
@@ -375,14 +376,14 @@ describe('LMU track map', () => {
     );
 
     expect(
-      loadLmuTrackMap('Silverstone Circuit', storage, [directory])
+      await loadLmuTrackMap('Silverstone Circuit', storage, [directory])
     ).toMatchObject({ map: stored, source: 'storage' });
-    expect(loadLmuTrackMap('Monza', storage, [directory])?.source).toBe(
+    expect((await loadLmuTrackMap('Monza', storage, [directory]))?.source).toBe(
       'bundled'
     );
   });
 
-  it('persists maps by exact LMU track name', () => {
+  it('persists maps by exact LMU track name', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'irdashies-lmu-'));
     temporaryDirectories.push(directory);
     const storage = new LmuTrackMapStorage(path.join(directory, 'maps.json'));
@@ -396,9 +397,9 @@ describe('LMU track map', () => {
     );
 
     fs.writeFileSync(path.join(directory, 'maps.json'), '[]');
-    storage.save('Autódromo José Carlos Pace', map);
+    await storage.save('Autódromo José Carlos Pace', map);
 
-    expect(storage.load('Autódromo José Carlos Pace')).toEqual(map);
-    expect(storage.load('Lusail International Circuit')).toBeNull();
+    expect(await storage.load('Autódromo José Carlos Pace')).toEqual(map);
+    expect(await storage.load('Lusail International Circuit')).toBeNull();
   });
 });

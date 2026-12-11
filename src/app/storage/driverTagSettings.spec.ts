@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriverTagSettings } from '@irdashies/types';
 import {
   getDriverTagSettings,
+  loadDriverTagSettings,
   normalizeDriverTagSettings,
   saveDriverTagSettings,
 } from './driverTagSettings';
@@ -58,6 +59,7 @@ describe('driver tag storage', () => {
       JSON.stringify(storedTags)
     );
 
+    await loadDriverTagSettings();
     const settings = getDriverTagSettings();
     expect(settings).toEqual({
       ...savedTags,
@@ -69,7 +71,7 @@ describe('driver tag storage', () => {
       ...settings,
       entries: [...(settings.entries ?? []), { id: '456', groupId: 'team' }],
     };
-    saveDriverTagSettings(updated);
+    await saveDriverTagSettings(updated);
     expect(getDriverTagSettings()).toEqual(updated);
   });
 
@@ -81,6 +83,7 @@ describe('driver tag storage', () => {
       })
     );
 
+    await loadDriverTagSettings();
     expect(getDriverTagSettings()).toEqual({
       ...savedTags,
       entries: [...(savedTags.entries ?? []), { id: '123', groupId: 'team' }],
@@ -97,6 +100,7 @@ describe('driver tag storage', () => {
       JSON.stringify({ driverTagSettings: { ...savedTags, entries: [] } })
     );
 
+    await loadDriverTagSettings();
     expect(getDriverTagSettings()).toEqual(savedTags);
   });
 });

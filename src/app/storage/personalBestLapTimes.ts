@@ -1,8 +1,9 @@
-import fs from 'fs';
-import path from 'path';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { app } from 'electron';
 import logger from '../logger';
 import { isTapeReplaySource } from '../tapeReplaySource';
+import { createDebouncedAtomicWriter } from './debouncedAtomicWriter';
 
 export interface PersonalBestEntry {
   trackId: string | number;
@@ -20,49 +21,64 @@ const DATA_VERSION = 1;
 
 export class PersonalBestLapTimesDatabase {
   private filePath: string;
-  private data: PersonalBestData;
+  private data: PersonalBestData = this.createEmptyData();
   /**
    * False while a tape plays. Its best lap is somebody's old session: it is
    * held here for the run, so the lap log shows it as it would live, and the
    * file is left as it was.
    */
   private readonly keepsOnDisk = !isTapeReplaySource();
+  private readonly writer: ReturnType<typeof createDebouncedAtomicWriter>;
+  /**
+   * Resolves once the saved bests are in memory. A lap can be reported before
+   * that read finishes; `setPersonalBest` waits for it so the read cannot
+   * replace the lap it just added.
+   */
+  public readonly ready: Promise<void>;
 
   constructor() {
     this.filePath = path.join(
       app.getPath('userData'),
       'personalBestLapTimes.json'
     );
-    this.data = this.load();
+    this.writer = createDebouncedAtomicWriter({
+      filePath: this.filePath,
+      serialize: () => JSON.stringify(this.data, null, 2),
+      onSuccess: () => undefined,
+      onError: (error) =>
+        logger.error(
+          `[PersonalBestDatabase] Failed to save personal best data`,
+          error
+        ),
+    });
+    this.ready = this.load();
   }
 
-  private load(): PersonalBestData {
+  private async load(): Promise<void> {
     try {
-      if (fs.existsSync(this.filePath)) {
-        const fileContent = fs.readFileSync(this.filePath, 'utf-8');
-        const loaded = JSON.parse(fileContent) as Partial<PersonalBestData>;
+      const fileContent = await fsp.readFile(this.filePath, 'utf-8');
+      const loaded = JSON.parse(fileContent) as Partial<PersonalBestData>;
 
-        const isValid =
-          loaded?.version === DATA_VERSION &&
-          loaded?.bests != null &&
-          typeof loaded.bests === 'object' &&
-          !Array.isArray(loaded.bests);
+      const isValid =
+        loaded?.version === DATA_VERSION &&
+        loaded?.bests != null &&
+        typeof loaded.bests === 'object' &&
+        !Array.isArray(loaded.bests);
 
-        if (!isValid) {
-          logger.warn(
-            `[PersonalBestDatabase] Invalid or mismatched data, resetting`
-          );
-          return this.createEmptyData();
-        }
-        return loaded as PersonalBestData;
+      if (!isValid) {
+        logger.warn(
+          `[PersonalBestDatabase] Invalid or mismatched data, resetting`
+        );
+        return;
       }
+      this.data = loaded as PersonalBestData;
     } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return;
       logger.error(
         `[PersonalBestDatabase] Failed to load personal best data`,
         error
       );
     }
-    return this.createEmptyData();
   }
 
   private createEmptyData(): PersonalBestData {
@@ -74,15 +90,12 @@ export class PersonalBestLapTimesDatabase {
 
   private save(): void {
     if (!this.keepsOnDisk) return;
-    try {
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2));
-    } catch (error) {
-      logger.error(
-        `[PersonalBestDatabase] Failed to save personal best data`,
-        error
-      );
-      throw error;
-    }
+    this.writer.schedule();
+  }
+
+  /** Awaited by the before-quit coordinator. */
+  public flush(): Promise<void> {
+    return this.writer.flush();
   }
 
   private generateKey(trackId: string | number, carName: string): string {
@@ -97,11 +110,12 @@ export class PersonalBestLapTimesDatabase {
     return this.data.bests[key] ?? null;
   }
 
-  public setPersonalBest(
+  public async setPersonalBest(
     trackId: string | number,
     carName: string,
     time: number
-  ): void {
+  ): Promise<void> {
+    await this.ready;
     const key = this.generateKey(trackId, carName);
     const currentBest = this.data.bests[key];
 

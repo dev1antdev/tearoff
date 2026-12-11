@@ -15,13 +15,14 @@ vi.mock('electron', () => ({
 
 import {
   flushStorageWritesOnShutdown,
+  loadDataFileAtStartup,
   readData,
   writeData,
   writeDataAsync,
 } from './storage';
 
 let fileNumber = 0;
-/** A file of its own for each case: the module caches what it has read. */
+/** A file of its own for each case: the module caches what it has loaded. */
 const nextFile = (): string => {
   fileNumber += 1;
   return path.join(testDir, `config-${fileNumber}.json`);
@@ -41,6 +42,7 @@ describe('storage', () => {
   describe('a file that is not there yet', () => {
     it('reads as empty with one info line, however often it is read', () => {
       const file = nextFile();
+      loadDataFileAtStartup(file);
       for (let read = 0; read < 5; read += 1) {
         expect(readData('dashboards', file)).toBeUndefined();
       }
@@ -53,19 +55,21 @@ describe('storage', () => {
       );
     });
 
-    it('is created by the first write without a warning', () => {
+    it('is created by the first write without a warning', async () => {
       const file = nextFile();
+      loadDataFileAtStartup(file);
       writeData('key', 1, file);
 
       expect(readData('key', file)).toBe(1);
+      await flushStorageWritesOnShutdown();
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ key: 1 });
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it('is created by the first async write without a warning', async () => {
       const file = nextFile();
+      loadDataFileAtStartup(file);
       await writeDataAsync('key', 2, file);
-      await flushStorageWritesOnShutdown();
 
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ key: 2 });
       expect(logger.warn).not.toHaveBeenCalled();
@@ -75,6 +79,8 @@ describe('storage', () => {
     it('says so once for each file', () => {
       const first = nextFile();
       const second = nextFile();
+      loadDataFileAtStartup(first);
+      loadDataFileAtStartup(second);
       readData('key', first);
       readData('key', second);
       readData('key', first);
@@ -87,6 +93,8 @@ describe('storage', () => {
     it('warns with the error when it does not parse', () => {
       const file = nextFile();
       fs.writeFileSync(file, '{"dashboards": ');
+
+      loadDataFileAtStartup(file);
 
       expect(readData('dashboards', file)).toBeUndefined();
       expect(logger.warn).toHaveBeenCalledWith(
@@ -103,6 +111,8 @@ describe('storage', () => {
       const file = nextFile();
       fs.mkdirSync(file);
 
+      loadDataFileAtStartup(file);
+
       expect(readData('dashboards', file)).toBeUndefined();
       expect(logger.warn).toHaveBeenCalledWith(
         'Failed to read config file',
@@ -111,20 +121,11 @@ describe('storage', () => {
       expect(logger.info).not.toHaveBeenCalled();
     });
 
-    it('warns on the async path too', async () => {
-      const file = nextFile();
-      fs.writeFileSync(file, 'not json');
-      await writeDataAsync('key', 3, file);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        'Failed to read config file',
-        expect.any(SyntaxError)
-      );
-    });
-
     it('warns when it holds something other than an object', () => {
       const file = nextFile();
       fs.writeFileSync(file, '[1, 2]');
+
+      loadDataFileAtStartup(file);
 
       expect(readData('key', file)).toBeUndefined();
       expect(logger.warn).toHaveBeenCalledWith(
@@ -134,10 +135,12 @@ describe('storage', () => {
   });
 
   describe('a file cut short by a crash', () => {
-    it('is written through a temporary file that does not outlive the write', () => {
+    it('is written through a temporary file that does not outlive the write', async () => {
       const file = nextFile();
+      loadDataFileAtStartup(file);
 
       writeData('key', { a: 1 }, file);
+      await flushStorageWritesOnShutdown();
 
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
         key: { a: 1 },
@@ -147,18 +150,22 @@ describe('storage', () => {
       ).toHaveLength(0);
     });
 
-    it('keeps the previous contents beside it before replacing them', () => {
+    it('keeps the previous contents beside it before replacing them', async () => {
       const file = nextFile();
+      loadDataFileAtStartup(file);
       writeData('key', 1, file);
+      await flushStorageWritesOnShutdown();
 
       writeData('key', 2, file);
+      await flushStorageWritesOnShutdown();
 
       expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
         key: 1,
       });
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ key: 2 });
     });
 
-    it('is restored from the last copy that still parsed', () => {
+    it('is restored from the last copy that still parsed', async () => {
       const file = nextFile();
       fs.writeFileSync(file, '{"dashboards":');
       fs.writeFileSync(
@@ -166,9 +173,12 @@ describe('storage', () => {
         JSON.stringify({ dashboards: { race: [] } })
       );
 
+      loadDataFileAtStartup(file);
+
       expect(readData('dashboards', file)).toEqual({ race: [] });
       // The broken file is repaired, so the next save starts from the data
       // the user had rather than from what the backup happened to hold.
+      await flushStorageWritesOnShutdown();
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
         dashboards: { race: [] },
       });
@@ -178,6 +188,8 @@ describe('storage', () => {
     it('is not invented from a stale backup when it was deliberately removed', () => {
       const file = nextFile();
       fs.writeFileSync(`${file}.bak`, JSON.stringify({ dashboards: 'old' }));
+
+      loadDataFileAtStartup(file);
 
       expect(readData('dashboards', file)).toBeUndefined();
     });
