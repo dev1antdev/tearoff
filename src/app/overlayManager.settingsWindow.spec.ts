@@ -105,6 +105,7 @@ vi.mock('./storage/storage', () => ({ readData: vi.fn(), writeData: vi.fn() }));
 vi.mock('./storage/dashboards', () => ({
   getDashboard: vi.fn(),
   getCurrentProfileId: () => 'default',
+  saveDashboard: vi.fn(),
 }));
 vi.mock('./storage/chromiumFlags', () => ({
   getChromiumFlags: () => ({}),

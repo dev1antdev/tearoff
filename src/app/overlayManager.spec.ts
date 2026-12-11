@@ -90,6 +90,7 @@ vi.mock('./storage/storage', () => ({ readData: vi.fn(), writeData: vi.fn() }));
 vi.mock('./storage/dashboards', () => ({
   getDashboard: vi.fn(),
   getCurrentProfileId: vi.fn(() => 'default'),
+  saveDashboard: vi.fn(),
 }));
 vi.mock('./storage/chromiumFlags', () => ({
   getChromiumFlags: vi.fn(() => ({})),
@@ -98,6 +99,8 @@ vi.mock('./storage/chromiumFlags', () => ({
 vi.mock('./trackWindowMovement', () => ({
   markCorrectedBounds: vi.fn(),
   trackSettingsWindowMovement: vi.fn(),
+  trackWindowMovement: vi.fn(),
+  wasMovedByApp: vi.fn(() => false),
 }));
 vi.mock('./perfRendererArguments', () => ({
   createRendererPerfArguments: vi.fn(() => []),
