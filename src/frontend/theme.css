@@ -233,6 +233,13 @@ layer(base);
   border-color: rgb(255 255 255 / 5%);
 }
 
+/* A settings page's tab row, held at the top of the scrolling page so the
+   tabs stay reachable while its settings are scrolled. The background is the
+   page's own, so the content passes underneath it unread. */
+@utility settings-tab-bar {
+  @apply sticky top-0 z-10 flex flex-wrap gap-1 border-b border-slate-700 bg-slate-900 pb-1;
+}
+
 /* Hairlines between the children of a flex row (-x) or column (-y), each in
    the middle of the gap, drawn by a pseudo-element so they add no size. Set
    --rule-gap to the gap when it is not gap-1.5. */

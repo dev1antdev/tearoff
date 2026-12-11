@@ -177,7 +177,7 @@ export const TrackNotesSettings = ({ bridge }: TrackNotesSettingsProps) => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-1 border-b border-slate-700 pb-1">
+            <div className="settings-tab-bar">
               <TabButton<TrackNotesTab>
                 id="notes"
                 activeTab={activeTab}

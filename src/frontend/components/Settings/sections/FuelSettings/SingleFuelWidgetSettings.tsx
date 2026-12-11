@@ -155,7 +155,7 @@ export const SingleFuelWidgetSettings = ({
           >
             <div className="space-y-4">
               {/* Tabs */}
-              <div className="flex flex-wrap gap-1 border-b border-slate-700 pb-1">
+              <div className="settings-tab-bar">
                 <TabButton
                   id="layout"
                   activeTab={activeTab}

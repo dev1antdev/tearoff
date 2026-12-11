@@ -162,7 +162,7 @@ export const BroadcastGroupSettings = ({
       >
         <nav
           aria-label="Broadcast modules"
-          className={`flex flex-wrap gap-1 border-b border-slate-700 pb-1 ${sharedPreview ? '' : 'xl:col-span-2'}`}
+          className={`settings-tab-bar ${sharedPreview ? '' : 'xl:col-span-2'}`}
         >
           <div className="sr-only">Modules</div>
           {MODULES.map(({ type, label }) => (
