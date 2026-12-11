@@ -18,6 +18,7 @@ const getComponentServerPort = vi.fn(() => Promise.resolve(3002));
 const bridge = { getComponentServerPort };
 vi.mock('@irdashies/context', () => ({
   useDashboard: () => ({ currentDashboard, onDashboardUpdated, bridge }),
+  useSessionDrivers: () => [],
 }));
 vi.mock('./BroadcastSettings', () => ({
   BroadcastSettings: () => <div>tower settings</div>,

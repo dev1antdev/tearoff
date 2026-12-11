@@ -6,6 +6,7 @@ import { BroadcastTickerSettings } from './BroadcastTickerSettings';
 import { BroadcastEventsSettings } from './BroadcastEventsSettings';
 import { BroadcastWeatherSettings } from './BroadcastWeatherSettings';
 import { BroadcastPodiumSettings } from './BroadcastPodiumSettings';
+import { BroadcastExcludedCarsSettings } from './BroadcastExcludedCarsSettings';
 import { SettingSelectRow } from '../components/SettingSelectRow';
 import { getWidgetDefaultConfig } from '@irdashies/types';
 import type { BroadcastTransition } from '@irdashies/types';
@@ -54,7 +55,10 @@ const MODULE_TYPES: readonly string[] = MODULES.map((m) => m.type);
  */
 const moduleDefaults = (type: BroadcastModuleType): Record<string, unknown> => {
   const defaults: Record<string, unknown> = { ...getWidgetDefaultConfig(type) };
-  if (type === 'broadcast') delete defaults.pageTransition;
+  if (type === 'broadcast') {
+    delete defaults.pageTransition;
+    delete defaults.excludedCars;
+  }
   return defaults;
 };
 
@@ -151,6 +155,9 @@ export const BroadcastGroupSettings = ({
           options={TRANSITION_OPTIONS}
           onChange={setTransition}
         />
+      </div>
+      <div className="mb-4 flex-none border-b border-slate-700/50 pb-4">
+        <BroadcastExcludedCarsSettings />
       </div>
       <p className="mb-4 flex-none border-b border-slate-700/50 pb-4 text-sm text-slate-400">
         Add each module to OBS as its own Browser Source, so each gets its own
