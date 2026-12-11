@@ -4,6 +4,8 @@ import fsp from 'node:fs/promises';
 export function createDebouncedAtomicWriter(options: {
   filePath: string;
   serialize(): string;
+  /** Runs after the temporary file is written and before it replaces the old one. */
+  onBeforeRename?(): Promise<void>;
   onSuccess(): void;
   onError(error: unknown): void;
 }) {
@@ -21,6 +23,7 @@ export function createDebouncedAtomicWriter(options: {
       try {
         const payload = options.serialize();
         await fsp.writeFile(tempPath, payload, 'utf8');
+        await options.onBeforeRename?.();
         // Node replaces an existing file on Windows too. If a scanner/lock
         // prevents that, fail safely: never unlink the destination to retry.
         await fsp.rename(tempPath, options.filePath);

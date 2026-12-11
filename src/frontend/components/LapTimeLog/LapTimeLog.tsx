@@ -39,6 +39,7 @@ import {
 } from '@irdashies/domain/ledger/ledgerFigures';
 
 const FREEZE_TIME = 5;
+const EMBEDDED_HISTORY_LAPS = 20;
 /** A lap wore this many times the usual of the rows shown: drawn amber. */
 const HIGH_WEAR_RATIO = 1.5;
 
@@ -55,17 +56,31 @@ export const LapTimeLog = ({ embedded = false }: LapTimeLogProps) => {
   const isLapLive = isDriving || isWatchingOwnCar;
   const playerIndex = useFocusCarIdx();
   const data = useLapTimeLog({ recordPersonalBest: !embedded });
-  const isSessionVisible = useSessionVisibility(
-    data.settings?.sessionVisibility
+  // A docked copy always shows its history: the panel has the room, and a
+  // lap timer with no laps under it is not what a race-control window wants.
+  const settings = useMemo(
+    () =>
+      embedded && data.settings
+        ? {
+            ...data.settings,
+            history: {
+              ...data.settings.history,
+              enabled: true,
+              count: EMBEDDED_HISTORY_LAPS,
+            },
+          }
+        : data.settings,
+    [embedded, data.settings]
   );
+  const isSessionVisible = useSessionVisibility(settings?.sessionVisibility);
 
   // session visible?
-  if (!data.settings || playerIndex === undefined || !isSessionVisible) {
+  if (!settings || playerIndex === undefined || !isSessionVisible) {
     return null;
   }
 
   // Show only when on track setting
-  if (data.settings?.showOnlyWhenOnTrack && !isLapLive) {
+  if (settings.showOnlyWhenOnTrack && !isLapLive) {
     return null;
   }
 
@@ -74,7 +89,7 @@ export const LapTimeLog = ({ embedded = false }: LapTimeLogProps) => {
     const demoData = getDemoLapTimeLogData();
     return (
       <LapTimeLogDisplay
-        settings={data.settings}
+        settings={settings}
         current={demoData.current}
         lastlap={demoData.lastlap}
         bestlap={demoData.bestlap}
@@ -85,13 +100,14 @@ export const LapTimeLog = ({ embedded = false }: LapTimeLogProps) => {
         dirty={demoData.dirty}
         history={demoData.history}
         currentRow={demoData.currentRow}
+        embedded={embedded}
       />
     );
   }
 
   return (
     <LapTimeLogDisplay
-      settings={data.settings}
+      settings={settings}
       current={isLapLive ? data.current : undefined}
       lastlap={data.lastlap}
       bestlap={data.bestlap}
@@ -105,6 +121,7 @@ export const LapTimeLog = ({ embedded = false }: LapTimeLogProps) => {
       // timed above and is no row of it, so the list stands still meanwhile.
       currentRow={isDriving ? data.currentRow : undefined}
       teamMateDriving={isWatchingOwnCar}
+      embedded={embedded}
     />
   );
 };
@@ -132,6 +149,7 @@ export const LapTimeLogDisplay = ({
   history,
   currentRow,
   teamMateDriving,
+  embedded = false,
 }: {
   settings: LapTimeLogConfig;
   current?: number;
@@ -147,6 +165,8 @@ export const LapTimeLogDisplay = ({
   currentRow?: LiveLapEntry;
   /** A team-mate has the car: the history is the user's laps so far. */
   teamMateDriving?: boolean;
+  /** Docked in another window: scrolls itself, and never writes a best. */
+  embedded?: boolean;
 }) => {
   // sort laps
   const sortedHistory = useMemo(() => {
@@ -238,11 +258,22 @@ export const LapTimeLogDisplay = ({
   // In reverse order the older lap is drawn above the newer one.
   const olderSide = settings.reverse ? 'top' : 'bottom';
 
+  // Docked, the panel scrolls its own content, and the overlay's alignment is
+  // kept by pushing the panel to one end of that scroll area.
+  const embeddedAlignment =
+    settings.alignment === 'bottom' ? 'mt-auto shrink-0' : 'shrink-0';
+
   return (
     <IconContext.Provider value={OVERLAY_ICONS}>
-      <div className={`h-full flex ${alignment}`}>
+      <div
+        className={
+          embedded
+            ? 'h-full overflow-y-auto flex flex-col'
+            : `h-full flex ${alignment}`
+        }
+      >
         <div
-          className={`w-full text-sm overlay-panel text-white ${!isCompact ? 'p-2' : 'p-0.5'}`}
+          className={`w-full text-sm overlay-panel text-white ${!isCompact ? 'p-2' : 'p-0.5'} ${embedded ? embeddedAlignment : ''}`}
           style={
             {
               '--bg-opacity': `${settings.background.opacity}%`,

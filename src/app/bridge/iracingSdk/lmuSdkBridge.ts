@@ -584,7 +584,7 @@ export async function publishLmuSDKEvents(
 
       if (raw.trackName !== activeTrackName) {
         activeTrackName = raw.trackName;
-        const loadedMap = loadLmuTrackMap(
+        const loadedMap = await loadLmuTrackMap(
           activeTrackName,
           mapStorage,
           tinyPedalTrackMapDirectories()
@@ -592,7 +592,7 @@ export async function publishLmuSDKEvents(
         trackMap = loadedMap?.map ?? null;
         if (loadedMap?.source === 'tinyPedal') {
           try {
-            mapStorage.save(activeTrackName, loadedMap.map);
+            await mapStorage.save(activeTrackName, loadedMap.map);
             logger.info(
               `[lmuSdkBridge] Imported track map for ${activeTrackName} from ${loadedMap.filePath}`
             );
@@ -959,7 +959,7 @@ export async function publishLmuSDKEvents(
         );
         if (recordedMap) {
           try {
-            mapStorage.save(activeTrackName, recordedMap);
+            await mapStorage.save(activeTrackName, recordedMap);
             trackMap = recordedMap;
             lastSessionSignature = null;
             logger.info(

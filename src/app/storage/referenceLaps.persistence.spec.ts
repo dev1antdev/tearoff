@@ -69,7 +69,7 @@ it('retains the migration marker across saves and startup, so the next launch ke
   saveReferenceLap(1, 2, 3, lap(57));
   await flushReferenceLapsOnShutdown();
   __resetForTests();
-  validateReferenceLapFile();
+  await validateReferenceLapFile();
   expect(getReferenceLap(1, 2, 3)?.finishTime).toBe(57);
   expect(JSON.parse(await fsp.readFile(file, 'utf8')).version).toBe('1.0.0');
 });

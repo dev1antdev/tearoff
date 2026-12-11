@@ -381,10 +381,10 @@ describe('inputs from a renderer', () => {
     ).rejects.toThrow(TypeError);
   });
 
-  it('refuses driver tags that are not settings', () => {
-    expect(() =>
+  it('refuses driver tags that are not settings', async () => {
+    await expect(
       mocks.handlers.get('saveDriverTagSettings')?.(null, 'not tags')
-    ).toThrow(TypeError);
+    ).rejects.toThrow(TypeError);
     expect(mocks.saveDriverTagSettings).not.toHaveBeenCalled();
   });
 

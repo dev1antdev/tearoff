@@ -93,6 +93,9 @@ export const useLapTimeLog = ({
   const setPersonalBest = usePersonalBestStore(
     (state) => state.setPersonalBest
   );
+  const rememberPersonalBest = usePersonalBestStore(
+    (state) => state.rememberPersonalBest
+  );
   const pbMetaData = useRef({ trackId, playerCarName, currentPersonalBest });
   useEffect(() => {
     pbMetaData.current = { trackId, playerCarName, currentPersonalBest };
@@ -201,10 +204,20 @@ export const useLapTimeLog = ({
       Boolean(currentTrackId) && currentCar !== 'unknown';
     const isBetter =
       savedPB === undefined || savedPB === null || ownBestLapTime < savedPB;
-    if (recordPersonalBest && hasPersonalBestKey && isBetter) {
+    if (!hasPersonalBestKey || !isBetter) return;
+    if (recordPersonalBest) {
       setPersonalBest(currentTrackId, currentCar, ownBestLapTime);
+    } else {
+      // A copy hosted in another window shows the new best for the rest of the
+      // run, without writing what the overlay's own copy already writes.
+      rememberPersonalBest(currentTrackId, currentCar, ownBestLapTime);
     }
-  }, [ownBestLapTime, setPersonalBest, recordPersonalBest]);
+  }, [
+    ownBestLapTime,
+    setPersonalBest,
+    rememberPersonalBest,
+    recordPersonalBest,
+  ]);
 
   // 6. the history, from the ledger's rows of this session
   const wearMode = settings?.history?.wearMode ?? 'average';

@@ -2287,6 +2287,7 @@ export const GANTRY_DOCK_WIDGET_TYPES = [
   'map',
   'flatmap',
   'strategytimeline',
+  'laptimelog',
 ] as const;
 export type GantryDockWidgetType = (typeof GANTRY_DOCK_WIDGET_TYPES)[number];
 
@@ -2363,6 +2364,16 @@ export interface GantryConfig {
 export interface GantryWindowConfig {
   /** Keep the Gantry window above iRacing and other apps. */
   alwaysOnTop: boolean;
+  /** Where the Gantry window was last left, in Electron's logical pixels. */
+  bounds?: GantryWindowBounds;
+  maximized?: boolean;
+}
+
+export interface GantryWindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** Chase camera far enough back to show what happened around the car. */
@@ -2490,6 +2501,12 @@ export type BroadcastPage =
 export type BroadcastHeaderClock =
   'session' | 'session-track' | 'session-local' | 'laps-time';
 
+export interface ExcludedCar {
+  carId: number;
+  name: string;
+  model?: string;
+}
+
 /** TV-style leaderboard and focus-car card, meant for OBS capture. */
 export interface BroadcastConfig {
   theme: BroadcastTheme;
@@ -2526,6 +2543,7 @@ export interface BroadcastConfig {
   phaseScreens: boolean;
   driverNameFormat: NameFormat;
   sessionVisibility: SessionVisibilitySettings;
+  excludedCars: ExcludedCar[];
 }
 
 export type BroadcastWidgetSettings = BaseWidgetSettings<BroadcastConfig>;

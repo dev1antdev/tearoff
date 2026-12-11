@@ -47,6 +47,12 @@ export const isValidRect = (rect: unknown): rect is Rect =>
   isPositiveFinite(rect.width) &&
   isPositiveFinite(rect.height);
 
+/**
+ * Whether two rectangles are the same place and size.
+ */
+export const sameRect = (a: Rect, b: Rect): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 /** Default outer window rectangle, in Electron's logical pixels (DIP). */
 export const defaultSettingsWindowBounds = (primaryWorkArea: Rect): Rect => {
   const width = Math.max(

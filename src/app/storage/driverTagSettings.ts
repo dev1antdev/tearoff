@@ -5,9 +5,9 @@ import {
   type TagGroup,
 } from '@irdashies/types';
 import { app } from 'electron';
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { writeJsonFile } from './storage';
+import { writeFileAtomically } from './storage';
 import logger from '../logger';
 
 const getFilePath = () =>
@@ -121,52 +121,80 @@ export const normalizeDriverTagSettings = (
   };
 };
 
+const readJsonFile = async (
+  filePath: string
+): Promise<DriverTagSettings | undefined> => {
+  try {
+    return normalizeDriverTagSettings(
+      JSON.parse(await fsp.readFile(filePath, 'utf8'))
+    );
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Tags saved before the dedicated file existed, inside `config.json`.
  *
  * Read once when `driver-tags.json` cannot be read, and not written back: the
  * settings are saved into the dedicated file the next time the editor saves.
  */
-const readLegacyConfig = (): DriverTagSettings | undefined => {
+const readLegacyConfig = async (): Promise<DriverTagSettings | undefined> => {
   try {
-    const configPath = path.join(app.getPath('userData'), 'config.json');
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const config = JSON.parse(
+      await fsp.readFile(
+        path.join(app.getPath('userData'), 'config.json'),
+        'utf8'
+      )
+    );
     return normalizeDriverTagSettings(config?.driverTagSettings);
   } catch {
     return undefined;
   }
 };
 
-const readBackup = (): DriverTagSettings | undefined => {
-  try {
-    return normalizeDriverTagSettings(
-      JSON.parse(fs.readFileSync(`${getFilePath()}.bak`, 'utf8'))
+const readFromDisk = async (): Promise<DriverTagSettings | undefined> => {
+  const stored = await readJsonFile(getFilePath());
+  if (stored) return stored;
+  // A file cut short by a crash is not an empty list of tags: the previous
+  // copy beside it is what the user had.
+  const recovered = await readJsonFile(`${getFilePath()}.bak`);
+  if (recovered) {
+    logger.warn(
+      'driver-tags.json could not be read: restored the last good copy'
     );
-  } catch {
-    return undefined;
+    try {
+      await writeFileAtomically(getFilePath(), JSON.stringify(recovered));
+    } catch (error) {
+      logger.warn('Could not rewrite driver-tags.json', error);
+    }
+    return recovered;
   }
+  return readLegacyConfig();
+};
+
+// The file is read once at startup, like config.json, so the dashboard merge
+// that runs on every broadcast stays in memory.
+let cache: DriverTagSettings | undefined;
+let loaded = false;
+
+/** Reads the saved tags once, before any dashboard asks for them. */
+export const loadDriverTagSettings = async (): Promise<void> => {
+  cache = await readFromDisk();
+  loaded = true;
 };
 
 export const getDriverTagSettings = (): DriverTagSettings | undefined => {
-  try {
-    return normalizeDriverTagSettings(
-      JSON.parse(fs.readFileSync(getFilePath(), 'utf8'))
-    );
-  } catch {
-    // A file cut short by a crash is not an empty list of tags: the previous
-    // copy beside it is what the user had.
-    const recovered = readBackup();
-    if (recovered) {
-      logger.warn(
-        'driver-tags.json could not be read: restored the last good copy'
-      );
-      writeJsonFile(getFilePath(), recovered);
-      return recovered;
-    }
-    return readLegacyConfig();
+  if (!loaded) {
+    logger.warn('driver-tags.json was read before it was loaded');
   }
+  return cache;
 };
 
-export const saveDriverTagSettings = (settings: DriverTagSettings): void => {
-  writeJsonFile(getFilePath(), settings);
+export const saveDriverTagSettings = async (
+  settings: DriverTagSettings
+): Promise<void> => {
+  cache = settings;
+  loaded = true;
+  await writeFileAtomically(getFilePath(), JSON.stringify(settings));
 };

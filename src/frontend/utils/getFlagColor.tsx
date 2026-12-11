@@ -1,26 +1,23 @@
-import { getColor } from './colors';
-
-export const getFlagColor = (flagType: string) => {
-  const GREEN = getColor('green', 500);
-  const YELLOW = getColor('yellow', 400);
-  const BLUE = getColor('blue', 500);
-  const RED = getColor('red', 500);
-  const WHITE = '#ffffff';
-  const BLACK = '#000000';
-  const ORANGE = getColor('orange', 500);
-  const GREY = getColor('gray', 400);
-
-  if (flagType === 'NO') return GREY;
-  if (flagType === 'CHECKERED') return WHITE;
-  if (flagType === 'WHITE') return WHITE;
-  if (flagType === 'BLACK') return BLACK;
-  if (flagType === 'DISQUALIFIED') return BLACK;
-  if (flagType === 'MEATBALL') return ORANGE;
-  if (flagType === 'GREEN') return GREEN;
-  if (flagType === 'YELLOW') return YELLOW;
-  if (flagType === 'BLUE') return BLUE;
-  if (flagType === 'RED') return RED;
-  if (flagType === 'DEBRIS') return YELLOW;
-
-  return WHITE;
+/**
+ * The colour of each flag as a CSS value.
+ *
+ * The theme's palette entries are written as variables rather than read from
+ * the document: this is asked for on every Relative render, and `getColor`
+ * reads the computed style each time it is called.
+ */
+const FLAG_COLORS: Record<string, string> = {
+  NO: 'var(--color-gray-400)',
+  CHECKERED: '#ffffff',
+  WHITE: '#ffffff',
+  BLACK: '#000000',
+  DISQUALIFIED: '#000000',
+  MEATBALL: 'var(--color-orange-500)',
+  GREEN: 'var(--color-green-500)',
+  YELLOW: 'var(--color-yellow-400)',
+  BLUE: 'var(--color-blue-500)',
+  RED: 'var(--color-red-500)',
+  DEBRIS: 'var(--color-yellow-400)',
 };
+
+export const getFlagColor = (flagType: string): string =>
+  FLAG_COLORS[flagType] ?? '#ffffff';

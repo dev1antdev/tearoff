@@ -36,6 +36,7 @@ import { calculateLapDeltas } from './hooks';
 import { FlagContour } from '@irdashies/utils/FlagContour';
 import { flagLabelType, flagWidgetLabel } from '@irdashies/domain/flags';
 import { getFlagColor } from '@irdashies/utils/getFlagColor';
+import { getFlagContourStyle } from '@irdashies/utils/getFlagContourStyle';
 
 /** The relative widget: the cars just ahead of and behind the focus car. */
 export const Relative = () => {
@@ -96,6 +97,9 @@ export const Relative = () => {
   const borderWidth = flagContourSetting?.borderWidth ?? 5;
 
   const flagColor = getFlagColor(flagLabelType(flagLabel));
+  const flagContourStyle = flagContourSetting?.enabled
+    ? getFlagContourStyle(flagLabel)
+    : undefined;
 
   const p2pDisplayStates = useP2PDisplayStates();
 
@@ -442,6 +446,7 @@ export const Relative = () => {
         compactMode={isCompact}
         flags={{ enabled: flagContourEnabled }}
         flagColor={flagColor}
+        {...flagContourStyle}
         backgroundOpacity={settings?.background?.opacity ?? 0}
         borderWidth={borderWidth}
       >

@@ -1,6 +1,6 @@
 import { app, ipcMain } from 'electron';
 import path from 'node:path';
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import { FuelDatabase } from '../storage/fuelDatabase';
 import type { FuelLapData } from '@irdashies/types';
 import logger from '../logger';
@@ -24,9 +24,12 @@ const carNameOrThrow = (value: unknown, channel: string): string => {
   return value;
 };
 
-export const setupFuelCalculatorBridge = () => {
+export const setupFuelCalculatorBridge = async () => {
   // Initialize Fuel Database
   const fuelDb = new FuelDatabase();
+  // The history is read from disk once; no handler may answer from the empty
+  // object that is there before it lands.
+  await fuelDb.ready;
 
   ipcMain.handle(
     'fuel:getHistoricalLaps',
@@ -122,53 +125,54 @@ export const setupFuelCalculatorBridge = () => {
     return Promise.resolve();
   });
 
-  ipcMain.handle('fuel:logData', (_, data: unknown) => {
-    if (!currentLogPath) {
-      const logsDir = path.join(app.getPath('userData'), 'logs');
-      if (!fs.existsSync(logsDir)) {
-        try {
-          fs.mkdirSync(logsDir, { recursive: true });
-        } catch (e) {
-          logger.error('[Main] Failed to create logs dir:', e);
-          return;
-        }
+  /**
+   * Opens the next log file, creating the folder if needed. `wx` makes the
+   * create exclusive, so a name taken by another run is skipped without a
+   * separate existence check.
+   */
+  const startLog = async (): Promise<string> => {
+    const logsDir = path.join(app.getPath('userData'), 'logs');
+    await fsp.mkdir(logsDir, { recursive: true });
+
+    const now = new Date();
+    // Format: fuel_YYYY-MM-DD_HH-mm-ss-ms.log
+    const dateStr =
+      now.getFullYear() +
+      '-' +
+      String(now.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(now.getDate()).padStart(2, '0') +
+      '_' +
+      String(now.getHours()).padStart(2, '0') +
+      '-' +
+      String(now.getMinutes()).padStart(2, '0') +
+      '-' +
+      String(now.getSeconds()).padStart(2, '0') +
+      '-' +
+      String(now.getMilliseconds()).padStart(3, '0');
+
+    for (let counter = 0; ; counter += 1) {
+      const candidate = path.join(
+        logsDir,
+        counter === 0 ? `fuel_${dateStr}.log` : `fuel_${dateStr}_${counter}.log`
+      );
+      try {
+        const handle = await fsp.open(candidate, 'wx');
+        await handle.close();
+        logger.info(`[Main] Starting new fuel log: ${candidate}`);
+        return candidate;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error;
       }
-
-      const now = new Date();
-      // Format: fuel_YYYY-MM-DD_HH-mm-ss-ms.log
-      const dateStr =
-        now.getFullYear() +
-        '-' +
-        String(now.getMonth() + 1).padStart(2, '0') +
-        '-' +
-        String(now.getDate()).padStart(2, '0') +
-        '_' +
-        String(now.getHours()).padStart(2, '0') +
-        '-' +
-        String(now.getMinutes()).padStart(2, '0') +
-        '-' +
-        String(now.getSeconds()).padStart(2, '0') +
-        '-' +
-        String(now.getMilliseconds()).padStart(3, '0');
-
-      let potentialPath = path.join(logsDir, `fuel_${dateStr}.log`);
-
-      // Ensure uniqueness (though ms precision makes collision extremely unlikely)
-      let counter = 1;
-      while (fs.existsSync(potentialPath)) {
-        potentialPath = path.join(logsDir, `fuel_${dateStr}_${counter}.log`);
-        counter++;
-      }
-
-      currentLogPath = potentialPath;
-      logger.info(`[Main] Starting new fuel log: ${currentLogPath}`);
     }
+  };
 
-    const timestamp = new Date().toISOString();
-    const logEntry = `[${timestamp}] ${JSON.stringify(data)}\n`;
-
+  ipcMain.handle('fuel:logData', async (_, data: unknown) => {
     try {
-      fs.appendFileSync(currentLogPath, logEntry);
+      currentLogPath ??= await startLog();
+      const timestamp = new Date().toISOString();
+      const logEntry = `[${timestamp}] ${JSON.stringify(data)}\n`;
+      await fsp.appendFile(currentLogPath, logEntry);
     } catch (err) {
       logger.error('Failed to write to fuel log:', err);
     }

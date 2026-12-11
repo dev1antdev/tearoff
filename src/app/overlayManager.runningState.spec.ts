@@ -76,13 +76,19 @@ vi.mock('electron', () => ({
 }));
 
 vi.mock('./storage/storage', () => ({ readData: vi.fn(), writeData: vi.fn() }));
-vi.mock('./storage/dashboards', () => ({ getDashboard: vi.fn() }));
+vi.mock('./storage/dashboards', () => ({
+  getDashboard: vi.fn(),
+  saveDashboard: vi.fn(),
+}));
 vi.mock('./storage/chromiumFlags', () => ({
   getChromiumFlags: vi.fn(() => ({})),
   parseCustomSwitches: vi.fn(() => []),
 }));
 vi.mock('./trackWindowMovement', () => ({
+  markCorrectedBounds: vi.fn(),
   trackSettingsWindowMovement: vi.fn(),
+  trackWindowMovement: vi.fn(),
+  wasMovedByApp: vi.fn(() => false),
 }));
 vi.mock('./perfRendererArguments', () => ({
   createRendererPerfArguments: vi.fn(() => []),

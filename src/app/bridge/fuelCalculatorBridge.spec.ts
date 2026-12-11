@@ -42,10 +42,10 @@ const call = (channel: string, ...args: unknown[]) => {
 };
 
 describe('fuel calculator bridge', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mocks.handlers.clear();
     vi.clearAllMocks();
-    setupFuelCalculatorBridge();
+    await setupFuelCalculatorBridge();
   });
 
   it('keeps a track and a car that are what the history is keyed by', () => {

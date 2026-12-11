@@ -1,6 +1,7 @@
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { LmuTrackMap } from '@irdashies/types';
+import { writeFileAtomically } from '../storage/storage';
 import bundledTrackMaps from './lmu-track-maps.json';
 
 const WIDTH = 1920;
@@ -196,15 +197,15 @@ export function parseTinyPedalTrackMap(svg: string): LmuTrackMap | null {
   return normalizeLmuTrackMap(recorded, distance);
 }
 
-export function findTinyPedalTrackMap(
+export async function findTinyPedalTrackMap(
   trackName: string,
   directories: readonly string[]
-): { map: LmuTrackMap; filePath: string } | null {
+): Promise<{ map: LmuTrackMap; filePath: string } | null> {
   const normalizedTrackName = normalizeTrackName(trackName);
   for (const directory of directories) {
     let fileNames: string[];
     try {
-      fileNames = fs.readdirSync(directory);
+      fileNames = await fsp.readdir(directory);
     } catch {
       continue;
     }
@@ -218,7 +219,7 @@ export function findTinyPedalTrackMap(
 
     const filePath = path.join(directory, fileName);
     try {
-      const map = parseTinyPedalTrackMap(fs.readFileSync(filePath, 'utf8'));
+      const map = parseTinyPedalTrackMap(await fsp.readFile(filePath, 'utf8'));
       if (map) return { map, filePath };
     } catch {
       continue;
@@ -357,23 +358,22 @@ const isTrackMap = (value: unknown): value is LmuTrackMap => {
 export class LmuTrackMapStorage {
   constructor(private readonly filePath: string) {}
 
-  load(trackName: string): LmuTrackMap | null {
+  async load(trackName: string): Promise<LmuTrackMap | null> {
     try {
-      const data = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as Record<
-        string,
-        unknown
-      >;
+      const data = JSON.parse(
+        await fsp.readFile(this.filePath, 'utf8')
+      ) as Record<string, unknown>;
       return isTrackMap(data[trackName]) ? data[trackName] : null;
     } catch {
       return null;
     }
   }
 
-  save(trackName: string, map: LmuTrackMap): void {
+  async save(trackName: string, map: LmuTrackMap): Promise<void> {
     let data: Record<string, LmuTrackMap>;
     try {
       const parsed: unknown = JSON.parse(
-        fs.readFileSync(this.filePath, 'utf8')
+        await fsp.readFile(this.filePath, 'utf8')
       );
       data =
         parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -383,28 +383,26 @@ export class LmuTrackMapStorage {
       data = {};
     }
     data[trackName] = map;
-    const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify(data));
-    fs.renameSync(temporaryPath, this.filePath);
+    await writeFileAtomically(this.filePath, JSON.stringify(data));
   }
 }
 
-export function loadLmuTrackMap(
+export async function loadLmuTrackMap(
   trackName: string,
   storage: LmuTrackMapStorage,
   tinyPedalDirectories: readonly string[]
-): {
+): Promise<{
   map: LmuTrackMap;
   source: 'storage' | 'bundled' | 'tinyPedal';
   filePath?: string;
-} | null {
-  const stored = storage.load(trackName);
+} | null> {
+  const stored = await storage.load(trackName);
   if (stored) return { map: stored, source: 'storage' };
 
   const bundled = findBundledLmuTrackMap(trackName);
   if (bundled) return { map: bundled, source: 'bundled' };
 
-  const imported = findTinyPedalTrackMap(trackName, tinyPedalDirectories);
+  const imported = await findTinyPedalTrackMap(trackName, tinyPedalDirectories);
   return imported
     ? { map: imported.map, source: 'tinyPedal', filePath: imported.filePath }
     : null;

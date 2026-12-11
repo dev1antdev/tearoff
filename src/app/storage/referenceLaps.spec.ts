@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const mockReadData = vi.hoisted(() => vi.fn());
-const mockWriteData = vi.hoisted(() => vi.fn());
+const mocks = vi.hoisted(() => ({
+  readFile: vi.fn(),
+  writeFile: vi.fn(),
+  rename: vi.fn(),
+  unlink: vi.fn(),
+}));
 
 const mockLoggerInfo = vi.hoisted(() => vi.fn());
 const mockLoggerError = vi.hoisted(() => vi.fn());
@@ -15,50 +19,25 @@ vi.mock('../logger', () => ({
   },
 }));
 
-vi.mock('./storage', () => ({
-  readData: mockReadData,
-  writeData: mockWriteData,
-}));
-
 vi.mock('electron', () => ({
   app: {
     getPath: vi.fn(() => '/mock/user/data'),
   },
 }));
 
-const mockReadFileSync = vi.hoisted(() => vi.fn());
-const mockWriteFileSync = vi.hoisted(() => vi.fn());
-const mockExistsSync = vi.hoisted(() => vi.fn(() => true));
-const mockUnlinkSync = vi.hoisted(() => vi.fn());
-
-vi.mock('node:fs', () => ({
-  default: {
-    readFileSync: mockReadFileSync,
-    writeFileSync: mockWriteFileSync,
-    existsSync: mockExistsSync,
-    unlinkSync: mockUnlinkSync,
-  },
-  readFileSync: mockReadFileSync,
-  writeFileSync: mockWriteFileSync,
-  existsSync: mockExistsSync,
-  unlinkSync: mockUnlinkSync,
-}));
-
-const mockWriteFile = vi.hoisted(() => vi.fn());
-
 vi.mock('node:fs/promises', () => ({
-  default: {
-    writeFile: mockWriteFile,
-    rename: vi.fn(async () => undefined),
-    unlink: vi.fn(async () => undefined),
-  },
-  writeFile: mockWriteFile,
+  default: mocks,
+  readFile: mocks.readFile,
+  writeFile: mocks.writeFile,
+  rename: mocks.rename,
+  unlink: mocks.unlink,
 }));
 
 import {
   getReferenceLap,
   saveReferenceLap,
   flushReferenceLapsOnShutdown,
+  validateReferenceLapFile,
   __awaitPendingWrite,
   __resetForTests,
 } from './referenceLaps';
@@ -76,36 +55,54 @@ const makeLap = (finishTime: number): ReferenceLap => ({
   isCleanLap: true,
 });
 
+const asStored = (lap: ReferenceLap): Record<string, unknown> => ({
+  ...lap,
+  times: Array.from(lap.times),
+  pointPos: Array.from(lap.pointPos),
+  tangents: Array.from(lap.tangents),
+});
+
+const storedFile = (
+  laps: Record<string, unknown>,
+  version: unknown = '1.0.0'
+): string => JSON.stringify({ ...laps, version });
+
+/** The startup read: the file as given, or no file at all. */
+const load = async (content?: string): Promise<void> => {
+  if (content === undefined) {
+    mocks.readFile.mockRejectedValue(
+      Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    );
+  } else {
+    mocks.readFile.mockResolvedValue(content);
+  }
+  await validateReferenceLapFile();
+  await __awaitPendingWrite();
+};
+
 describe('referenceLaps storage', () => {
   beforeEach(() => {
     __resetForTests();
-    mockReadFileSync.mockReset();
-    mockWriteFileSync.mockReset();
-    mockWriteFile.mockReset();
-    mockWriteFile.mockResolvedValue(undefined);
+    mocks.readFile.mockReset();
+    mocks.writeFile.mockReset();
+    mocks.writeFile.mockResolvedValue(undefined);
+    mocks.rename.mockReset();
+    mocks.rename.mockResolvedValue(undefined);
+    mocks.unlink.mockReset();
+    mocks.unlink.mockResolvedValue(undefined);
     mockLoggerInfo.mockReset();
     mockLoggerError.mockReset();
-    mockReadFileSync.mockImplementation(() => {
-      throw new Error('ENOENT');
-    });
   });
 
   describe('getReferenceLap', () => {
-    it('returns null when no data is on disk', () => {
+    it('returns null when no data is on disk', async () => {
+      await load();
+
       expect(getReferenceLap(1, 2, 3)).toBeNull();
     });
 
-    it('reads from disk only on first call (cache hit on subsequent reads)', () => {
-      mockReadFileSync.mockReturnValue(
-        JSON.stringify({
-          '1_2_3': {
-            ...makeLap(60),
-            times: Array.from(makeLap(60).times),
-            pointPos: Array.from(makeLap(60).pointPos),
-            tangents: Array.from(makeLap(60).tangents),
-          },
-        })
-      );
+    it('reads the file once at startup, not on every lookup', async () => {
+      await load(storedFile({ '1_2_3': asStored(makeLap(60)) }));
 
       const a = getReferenceLap(1, 2, 3);
       const b = getReferenceLap(1, 2, 3);
@@ -114,13 +111,13 @@ describe('referenceLaps storage', () => {
       expect(a?.finishTime).toBe(60);
       expect(b?.finishTime).toBe(60);
       expect(c).toBeNull();
-      // Disk read happens once across three lookups.
-      expect(mockReadFileSync).toHaveBeenCalledTimes(1);
+      // One read for the whole run.
+      expect(mocks.readFile).toHaveBeenCalledTimes(1);
     });
 
-    it('revives Float32Arrays for stored array fields', () => {
-      mockReadFileSync.mockReturnValue(
-        JSON.stringify({
+    it('revives Float32Arrays for stored array fields', async () => {
+      await load(
+        storedFile({
           '1_2_3': {
             ...makeLap(60),
             times: [0.1, 0.2],
@@ -136,11 +133,11 @@ describe('referenceLaps storage', () => {
       expect(lap?.tangents).toBeInstanceOf(Float32Array);
     });
 
-    it('revives speedsKph as a Float32Array', () => {
+    it('revives speedsKph as a Float32Array', async () => {
       // The replacer serialises any Float32Array, so without a matching reviver
       // entry a loaded lap would carry a plain number[] typed as Float32Array.
-      mockReadFileSync.mockReturnValue(
-        JSON.stringify({
+      await load(
+        storedFile({
           '1_2_3': {
             ...makeLap(60),
             times: [0.1, 0.2],
@@ -156,9 +153,9 @@ describe('referenceLaps storage', () => {
       expect(lap?.speedsKph?.[0]).toBeCloseTo(180.5);
     });
 
-    it('loads laps saved before speedsKph existed', () => {
-      mockReadFileSync.mockReturnValue(
-        JSON.stringify({
+    it('loads laps saved before speedsKph existed', async () => {
+      await load(
+        storedFile({
           '1_2_3': {
             ...makeLap(60),
             times: [0.1, 0.2],
@@ -175,47 +172,49 @@ describe('referenceLaps storage', () => {
   });
 
   describe('saveReferenceLap', () => {
-    it('updates the cache so subsequent reads see the new value immediately', () => {
+    it('updates the cache so subsequent reads see the new value immediately', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
 
       const lap = getReferenceLap(1, 2, 3);
       expect(lap?.finishTime).toBe(60);
-      // No sync write happened.
-      expect(mockWriteFileSync).not.toHaveBeenCalled();
     });
 
     it('debounces multiple saves into a single async file write', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 3, makeLap(60));
 
       // Within the debounce window: no write yet.
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mocks.writeFile).not.toHaveBeenCalled();
 
       await __awaitPendingWrite();
 
-      expect(mockWriteFile).toHaveBeenCalledTimes(1);
+      expect(mocks.writeFile).toHaveBeenCalledTimes(1);
     });
 
     it('writes the latest value when multiple distinct saves coalesce', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 3, makeLap(58));
       saveReferenceLap(1, 2, 3, makeLap(57));
 
       await __awaitPendingWrite();
 
-      expect(mockWriteFile).toHaveBeenCalledTimes(1);
-      const written = JSON.parse(mockWriteFile.mock.calls[0][1] as string);
+      expect(mocks.writeFile).toHaveBeenCalledTimes(1);
+      const written = JSON.parse(mocks.writeFile.mock.calls[0][1] as string);
       expect(written['1_2_3'].finishTime).toBe(57);
     });
 
     it('writes a separate entry per (series, track, class) key', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 4, makeLap(70));
 
       await __awaitPendingWrite();
 
-      const written = JSON.parse(mockWriteFile.mock.calls[0][1] as string);
+      const written = JSON.parse(mocks.writeFile.mock.calls[0][1] as string);
       expect(written['1_2_3'].finishTime).toBe(60);
       expect(written['1_2_4'].finishTime).toBe(70);
     });
@@ -223,24 +222,25 @@ describe('referenceLaps storage', () => {
 
   describe('flushReferenceLapsOnShutdown', () => {
     it('writes pending data through the asynchronous queue', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       await flushReferenceLapsOnShutdown();
 
-      expect(mockWriteFileSync).not.toHaveBeenCalled();
-      expect(mockWriteFile).toHaveBeenCalledTimes(1);
-      const written = JSON.parse(mockWriteFile.mock.calls[0][1] as string);
+      expect(mocks.writeFile).toHaveBeenCalledTimes(1);
+      const written = JSON.parse(mocks.writeFile.mock.calls[0][1] as string);
       expect(written['1_2_3'].finishTime).toBe(60);
     });
 
-    it('is a no-op when no save has happened (cache never loaded)', async () => {
+    it('is a no-op when no save has happened', async () => {
+      await load(storedFile({}));
       await flushReferenceLapsOnShutdown();
-      expect(mockWriteFileSync).not.toHaveBeenCalled();
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mocks.writeFile).not.toHaveBeenCalled();
     });
   });
 
   describe('post-debounce write log', () => {
     it('logs exactly once per actual file write, regardless of save count', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 3, makeLap(58));
       saveReferenceLap(1, 2, 3, makeLap(57));
@@ -257,6 +257,7 @@ describe('referenceLaps storage', () => {
     });
 
     it('reports the number of cache entries written', async () => {
+      await load(storedFile({}));
       saveReferenceLap(1, 2, 3, makeLap(60));
       saveReferenceLap(1, 2, 4, makeLap(70));
       saveReferenceLap(9, 9, 9, makeLap(80));
@@ -272,7 +273,8 @@ describe('referenceLaps storage', () => {
     });
 
     it('does not log a write line when the underlying writeFile fails', async () => {
-      mockWriteFile.mockRejectedValueOnce(new Error('disk full'));
+      await load(storedFile({}));
+      mocks.writeFile.mockRejectedValueOnce(new Error('disk full'));
       saveReferenceLap(1, 2, 3, makeLap(60));
 
       await __awaitPendingWrite();
@@ -287,12 +289,13 @@ describe('referenceLaps storage', () => {
 
   describe('overlapping writes', () => {
     it('serialises flushes so the newest snapshot wins when a write is in flight', async () => {
+      await load(storedFile({}));
       let resolveFirst: (() => void) | undefined;
       const firstWrite = new Promise<void>((resolve) => {
         resolveFirst = resolve;
       });
-      mockWriteFile.mockImplementationOnce(() => firstWrite);
-      mockWriteFile.mockResolvedValue(undefined);
+      mocks.writeFile.mockImplementationOnce(() => firstWrite);
+      mocks.writeFile.mockResolvedValue(undefined);
 
       saveReferenceLap(1, 2, 3, makeLap(60));
       const firstAwait = __awaitPendingWrite();
@@ -306,10 +309,10 @@ describe('referenceLaps storage', () => {
       await firstAwait;
       await secondAwait;
 
-      expect(mockWriteFile).toHaveBeenCalledTimes(2);
+      expect(mocks.writeFile).toHaveBeenCalledTimes(2);
       const finalPayload = JSON.parse(
-        mockWriteFile.mock.calls[
-          mockWriteFile.mock.calls.length - 1
+        mocks.writeFile.mock.calls[
+          mocks.writeFile.mock.calls.length - 1
         ][1] as string
       );
       expect(finalPayload['1_2_3'].finishTime).toBe(57);

@@ -24,7 +24,11 @@ import { pathToFileURL } from 'node:url';
 import { Notification } from 'electron';
 import { readData, writeData } from './storage/storage';
 import { loadWindowPage } from './windowLoading';
-import { getDashboard, getCurrentProfileId } from './storage/dashboards';
+import {
+  getDashboard,
+  getCurrentProfileId,
+  saveDashboard,
+} from './storage/dashboards';
 
 /**
  * Settings read outside a dashboard update must come from the profile the user
@@ -35,9 +39,23 @@ import { getDashboard, getCurrentProfileId } from './storage/dashboards';
  */
 const activeDashboard = () => getDashboard(getCurrentProfileId());
 import { getChromiumFlags, parseCustomSwitches } from './storage/chromiumFlags';
-import { trackSettingsWindowMovement } from './trackWindowMovement';
-import { defaultSettingsWindowBounds } from './windowBounds';
+import {
+  markCorrectedBounds,
+  trackSettingsWindowMovement,
+  trackWindowMovement,
+  wasMovedByApp,
+} from './trackWindowMovement';
+import {
+  defaultSettingsWindowBounds,
+  isValidRect,
+  sameRect,
+} from './windowBounds';
 import { ensureWindowOnScreen, restoreWindowBounds } from './windowPlacement';
+import {
+  readGantryWindowPlacement,
+  withGantryWindowPlacement,
+  type GantryWindowPlacement,
+} from './gantryWindowPlacement';
 import {
   initializeSettingsWindowBounds,
   readSettingsWindowBounds,
@@ -1421,11 +1439,14 @@ export class OverlayManager {
       return true;
     }
 
+    const saved = readGantryWindowPlacement(dashboardLayout);
+    const savedBounds = isValidRect(saved.bounds) ? saved.bounds : undefined;
+    const bounds = restoreWindowBounds(savedBounds, 'Gantry window');
+
     const browserWindow = new BrowserWindow({
       title: 'Tearoff - Gantry',
       frame: true,
-      width: 1400,
-      height: 800,
+      ...(bounds ?? { width: 1400, height: 800 }),
       autoHideMenuBar: true,
       icon: getIconPath(),
       show: false,
@@ -1439,11 +1460,34 @@ export class OverlayManager {
     this.gantryPinned = undefined;
     applyBaselineSecurity(browserWindow, 'Gantry');
     this.applyGantryWindowPrefs(dashboardLayout);
+    if (
+      bounds &&
+      isValidRect(saved.bounds) &&
+      !sameRect(bounds, saved.bounds)
+    ) {
+      markCorrectedBounds(browserWindow, bounds);
+    }
 
     browserWindow.once('ready-to-show', () => {
       if (browserWindow.isDestroyed()) return;
+      if (bounds && saved.maximized) browserWindow.maximize();
       browserWindow.show();
     });
+
+    // The window's place is part of the Gantry's config, so it is saved with
+    // the dashboard and travels with the profile it belongs to.
+    trackWindowMovement(
+      browserWindow,
+      (window) => {
+        const normal = window.getNormalBounds();
+        if (wasMovedByApp(window, normal)) return;
+        this.saveGantryWindowPlacement({
+          bounds: normal,
+          maximized: window.isMaximized(),
+        });
+      },
+      ['moved', 'resized', 'maximize', 'unmaximize']
+    );
 
     // Focusing a window on Windows lifts it to the top of its band, above
     // the overlays, so lift them back over a pinned Gantry.
@@ -1554,6 +1598,18 @@ export class OverlayManager {
       this.gantryWindow.destroy();
     }
     this.gantryWindow = undefined;
+  }
+
+  /**
+   * Store where the Gantry was left in the active profile's dashboard, so it
+   * opens there next time. Writes only when the place actually changed.
+   */
+  private saveGantryWindowPlacement(placement: GantryWindowPlacement): void {
+    const profileId = getCurrentProfileId();
+    const dashboard = getDashboard(profileId);
+    if (!dashboard) return;
+    const updated = withGantryWindowPlacement(dashboard, placement);
+    if (updated) saveDashboard(profileId, updated);
   }
 
   /**
