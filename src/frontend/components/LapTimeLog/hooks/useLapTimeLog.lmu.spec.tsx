@@ -23,6 +23,8 @@ let drivers: { CarIdx: number; CarPath: string; CarModel?: string }[];
 const getPersonalBest = vi.fn<(track: string, car: string) => undefined>();
 const setPersonalBest =
   vi.fn<(track: string, car: string, time: number) => void>();
+const rememberPersonalBest =
+  vi.fn<(track: string, car: string, time: number) => void>();
 
 vi.mock('@irdashies/context', () => ({
   useLapLogSnapshot: () => snapshot,
@@ -37,7 +39,7 @@ vi.mock('@irdashies/context', () => ({
       },
     }),
   usePersonalBestStore: (selector: (state: unknown) => unknown) =>
-    selector({ getPersonalBest, setPersonalBest }),
+    selector({ getPersonalBest, setPersonalBest, rememberPersonalBest }),
   useGeneralSettings: () => undefined,
 }));
 
@@ -104,6 +106,11 @@ describe('Lap Timer personal best', () => {
     rerender();
 
     expect(setPersonalBest).not.toHaveBeenCalled();
+    expect(rememberPersonalBest).toHaveBeenCalledWith(
+      '1',
+      'Ferrari 296 LMGT3',
+      104.2
+    );
   });
 
   it('is not taken from the car’s best lap when a team-mate set it', () => {
