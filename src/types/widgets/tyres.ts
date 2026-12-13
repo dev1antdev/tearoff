@@ -42,6 +42,7 @@ export default defineWidgetManifest({
     liftOffThreshold: 1,
     showBrakes: true,
     showWear: false,
+    showWearForecast: false,
     showCompound: true,
     showOnlyWhenOnTrack: false,
     sessionVisibility: {
@@ -237,6 +238,12 @@ export default defineWidgetManifest({
       type: 'boolean',
       label: 'Show Tread Remaining',
       description: 'How much of each tyre is left, as a percentage.',
+    },
+    showWearForecast: {
+      type: 'boolean',
+      label: 'Show Wear per Lap and Laps Left',
+      description:
+        'Under each tyre: tread left, the wear a lap costs and the laps it has. Laps are counted to the End Of Life tread and coloured by the warnings set in Tyre & Brake Wear.',
     },
     showCompound: {
       type: 'boolean',

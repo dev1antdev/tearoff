@@ -8,6 +8,8 @@ import type {
   TrackStateSnapshot,
   TyreStateSnapshot,
   TyreWheelState,
+  WearSnapshot,
+  WearWheelSnapshot,
   WheelDynamicsSnapshot,
 } from '@irdashies/types';
 import { Tyres } from './Tyres';
@@ -429,4 +431,67 @@ export const NoReadingEveryRow: Story = {
     noDynamics,
     TALL
   ),
+};
+
+const wearWheel = (
+  treadPct: number,
+  treadLapsLeft: number,
+  treadRateSource: WearWheelSnapshot['treadRateSource'] = 'tyre',
+  flat = false
+): WearWheelSnapshot => ({
+  treadPct,
+  treadLapPct: 0.2,
+  treadProjectedPct: 0.4,
+  treadPerLapPct: 0.49,
+  treadRateSource,
+  treadLapsLeft,
+  treadEndOfStintPct: null,
+  compound: 0,
+  flat,
+  brakeMm: null,
+  brakeLifePct: null,
+  brakeLapMm: null,
+  brakePerLapMm: null,
+  brakeRateSource: null,
+  brakeLapsLeft: null,
+  brakeFailed: false,
+});
+
+/**
+ * The wear forecast on: under each tyre the tread left, what a lap costs and
+ * the laps it has, coloured by the warnings set in Tyre & Brake Wear. The
+ * right-hand pair was fitted last stop, so its rate rests on earlier laps and
+ * is drawn grey and italic; the left front is close to its warning.
+ */
+export const WearForecast: Story = {
+  decorators: [
+    TelemetryDecoratorWithConfig('/test-data/1747384033336', {
+      tyres: { showWearForecast: true },
+    }),
+    ChannelSnapshotDecorator({
+      'tyre-state.snapshot': snapshot(midStint),
+      'wear.snapshot': {
+        available: true,
+        wheels: [
+          wearWheel(28, 4),
+          wearWheel(31, 8),
+          wearWheel(44, 22, 'session'),
+          wearWheel(47, 25, 'session'),
+        ],
+        paceLapTime: 92.4,
+        budgetLapsLeft: 21,
+        brakeNewMm: [32, 32],
+        brakeFailureMm: [30, 30],
+        brakeFailureSource: ['class', 'class'],
+        brakeStale: false,
+        sessionNum: 0,
+        version: 1,
+      } satisfies WearSnapshot,
+    }),
+    (Story: React.ComponentType) => (
+      <div style={{ width: 260, height: 400 }}>
+        <Story />
+      </div>
+    ),
+  ],
 };

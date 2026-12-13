@@ -27,7 +27,7 @@ import {
   isWearHigh,
   levelTone,
   minutesLeft,
-} from './wearDisplay';
+} from '@irdashies/domain/wear/wearDisplay';
 
 /** A line of small figures under a large one. Empty figures are left out. */
 const SMALL_LINE =

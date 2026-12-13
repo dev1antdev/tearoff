@@ -159,6 +159,7 @@ export const TyresSettings = () => {
                       <SettingProp path="pressureUnit" />
                       <SettingProp path="showBrakes" />
                       <SettingProp path="showWear" />
+                      <SettingProp path="showWearForecast" />
                       <SettingProp path="showCompound" />
                     </SettingsSection>
 
