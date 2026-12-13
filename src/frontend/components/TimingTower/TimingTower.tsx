@@ -20,6 +20,8 @@ import { carSectorMarks } from '@irdashies/domain/sectors/sectorMarks';
 import { useFieldStandings } from '@irdashies/domain/standings/overallStandings';
 import { useCarClassStats } from '@irdashies/domain/standings/useCarClassStats';
 import { useHighlightColor } from '@irdashies/domain/standings/useHighlightColor';
+import { useFlipRows } from '@irdashies/domain/motion/useFlipRows';
+import { useOverlayMotion } from '@irdashies/domain/motion/useOverlayMotion';
 import type {
   LapAverageLaps,
   StintPaceReference,
@@ -184,6 +186,16 @@ const TowerTable = ({ settings }: { settings: TimingTowerConfig }) => {
 
   const onTabChange = useCallback((tab: string) => setChosenTab(tab), []);
 
+  // Rows slide to their new places when the order changes, unless the driver
+  // or the system has asked for no motion.
+  const tableRef = useRef<HTMLTableElement>(null);
+  const motion = useOverlayMotion();
+  const rowOrder = useMemo(
+    () => rows.map((row) => row.carIdx).join(','),
+    [rows]
+  );
+  useFlipRows(tableRef, rowOrder, motion);
+
   // No session, or one with no cars in it yet: nothing to list.
   if (rows.length === 0) return <></>;
 
@@ -218,7 +230,10 @@ const TowerTable = ({ settings }: { settings: TimingTowerConfig }) => {
         // scroll, so that the columns do not move when the list grows.
         className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-color:var(--color-slate-600)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]"
       >
-        <table className="w-full table-fixed border-collapse text-[13px] leading-tight">
+        <table
+          ref={tableRef}
+          className="w-full table-fixed border-collapse text-[13px] leading-tight"
+        >
           <colgroup>
             {columns.map((id) => {
               const columnWidth = towerColumnWidth(id, tyresDetail);

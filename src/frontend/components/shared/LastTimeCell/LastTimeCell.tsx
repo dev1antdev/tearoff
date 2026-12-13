@@ -51,19 +51,25 @@ export const LastTimeCell = memo(
           marked ? 'text-white/60' : getLastTimeColorClass(lastTimeState)
         }`}
       >
-        {marked ? (
-          <span className="inline-flex items-center gap-1">
-            {lastTimeString}
-            <WarningIcon
-              aria-label="Did not count"
-              size={10}
-              weight="fill"
-              className="shrink-0 text-amber-400"
-            />
-          </span>
-        ) : (
-          lastTimeString
-        )}
+        <span
+          // A new time flashes once: the key remount restarts the animation.
+          key={`${lastTimeString}|${marked}`}
+          className={marked ? undefined : 'overlay-flash'}
+        >
+          {marked ? (
+            <span className="inline-flex items-center gap-1">
+              {lastTimeString}
+              <WarningIcon
+                aria-label="Did not count"
+                size={10}
+                weight="fill"
+                className="shrink-0 text-amber-400"
+              />
+            </span>
+          ) : (
+            lastTimeString
+          )}
+        </span>
       </td>
     );
   }

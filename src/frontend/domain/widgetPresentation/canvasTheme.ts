@@ -41,7 +41,7 @@ const BLACK_PALETTE = {
  */
 export const DEFAULT_CANVAS_THEME: CanvasTheme = {
   slate: (shade) => BLACK_PALETTE[shade],
-  font: 'Figtree, sans-serif',
+  font: 'Figtree Variable, sans-serif',
 };
 
 /**

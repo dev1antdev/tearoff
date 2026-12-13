@@ -122,6 +122,14 @@ export interface GeneralSettingsType {
   fontSize?: FontSize;
   fontWeight?:
     'light' | 'normal' | 'medium' | 'semibold' | 'bold' | 'extrabold';
+  /**
+   * Set once a profile has moved onto the Medium default weight. Before it,
+   * the default was Normal, and a stored `fontWeight` cannot tell a driver
+   * who picked Normal from one who never touched it, so a profile moves once
+   * and keeps whatever it picks afterwards. A mirror of the rule
+   * `redesignDefaultsApplied` follows.
+   */
+  mediumWeightApplied?: boolean;
   colorPalette?: 'default' | 'black' | 'zinc' | 'stone';
   showOnlyWhenOnTrack?: boolean;
   /**
@@ -130,6 +138,12 @@ export interface GeneralSettingsType {
    * the camera is on. On when unset; off restores hiding on leaving the car.
    */
   showWhileWatching?: boolean;
+  /**
+   * Decorative overlay motion: widgets fading in, rows sliding when places
+   * change, a brief flash on a new position or lap time. Undefined means on;
+   * the system's reduced-motion setting always wins.
+   */
+  overlayAnimations?: boolean;
   highlightColor?: number;
   skipTaskbar?: boolean;
   disableHardwareAcceleration?: boolean;

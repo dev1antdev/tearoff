@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect } from 'react';
 import { useGarageCoverSettings } from './hooks/useGarageCoverSettings';
 import { useGarageCoverImage } from './hooks/useGarageCoverImage';
+import { setGarageCoverVisible } from '@irdashies/domain/motion/garageCoverVisibility';
 import logoSvg from '../../assets/icons/logo.svg';
 import type { TrackStateSnapshot } from '@irdashies/types';
 import { shallow } from 'zustand/shallow';
@@ -68,12 +69,28 @@ export const GarageCover = () => {
   const settings = useGarageCoverSettings();
   const imageUrl = useGarageCoverImage(settings.imageFilename);
 
+  // Before the first paint, so no ancestor is left fading: the cover is up,
+  // and a fade is opacity that an opaque child cannot undo. Every animating
+  // surface reads this through `useOverlayMotion`.
+  useLayoutEffect(() => {
+    if (!actuallyShow) return;
+    setGarageCoverVisible(true);
+    return () => setGarageCoverVisible(false);
+  }, [actuallyShow]);
+
   if (!actuallyShow) {
     return <></>;
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center overlay-panel [--bg-opacity:100%]">
+    <div
+      // Never faded in, and neither is a container holding it: the cover
+      // exists to hide the setup screen from the stream, and one frame of
+      // transparency shows it.
+      data-no-fade
+      data-garage-cover
+      className="w-full h-full flex items-center justify-center overlay-panel [--bg-opacity:100%]"
+    >
       <img
         src={imageUrl || logoSvg}
         alt="Garage Cover"

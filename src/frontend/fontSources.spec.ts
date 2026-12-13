@@ -5,14 +5,6 @@ import { describe, expect, it } from 'vitest';
 const read = (file: string): string =>
   fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
 
-/** The stylesheets theme.css asks another server for. */
-const remoteImports = (): URL[] =>
-  [
-    ...read('src/frontend/theme.css').matchAll(
-      /@import url\('(https?:[^']+)'\)/g
-    ),
-  ].map((match) => new URL(match[1]));
-
 /** The widget preview's policy, as directive name -> sources. */
 const previewPolicy = (): Map<string, string[]> => {
   const content =
@@ -29,44 +21,66 @@ const previewPolicy = (): Map<string, string[]> => {
 };
 
 describe('font sources', () => {
-  it('takes every web font from Google Fonts', () => {
-    const imports = remoteImports();
-    expect(imports.length).toBeGreaterThan(0);
-    for (const url of imports) {
-      expect(url.origin).toBe('https://fonts.googleapis.com');
+  it('bundles every overlay face instead of asking another server for it', () => {
+    const remote = [
+      ...read('src/frontend/theme.css').matchAll(
+        /@import\s+url\(\s*['"]?(https?:[^)'"]+)/g
+      ),
+    ];
+    expect(remote).toEqual([]);
+  });
+
+  it('takes the five faces from Fontsource', () => {
+    const css = read('src/frontend/theme.css');
+    for (const packageName of [
+      '@fontsource-variable/figtree',
+      '@fontsource-variable/inter',
+      '@fontsource-variable/noto-sans',
+      '@fontsource-variable/roboto',
+      '@fontsource/lato',
+    ]) {
+      expect(css).toContain(`@import '${packageName}/`);
     }
   });
 
-  it('asks for Figtree in the weights the family has', () => {
-    // Figtree starts at 300. Google answers a wider range with HTTP 400 and
-    // an HTML page, and the font never loads.
-    const figtree = remoteImports().find((url) =>
-      url.searchParams.get('family')?.startsWith('Figtree')
+  it('names the variable families the way Fontsource registers them', () => {
+    const css = read('src/frontend/theme.css');
+    expect(css).toContain("--font-sans: 'Figtree Variable', sans-serif");
+    expect(css).toContain("font-family: 'Figtree Variable', sans-serif");
+    expect(css).toContain("font-family: 'Inter Variable', sans-serif");
+    expect(css).toContain("font-family: 'Noto Sans Variable', sans-serif");
+    expect(css).toContain("font-family: 'Roboto Variable', sans-serif");
+    // The canvas widgets draw in the same face.
+    expect(
+      read('src/frontend/domain/widgetPresentation/canvasTheme.ts')
+    ).toContain("font: 'Figtree Variable, sans-serif'");
+  });
+
+  it('sets a display value Semibold under a Normal or Medium overlay', () => {
+    const css = read('src/frontend/theme.css');
+    expect(css).toContain('.overlay-theme-font-weight-normal');
+    expect(css).toContain('.overlay-theme-font-weight-medium');
+    expect(css).toContain(
+      '.text-display-sm, .text-display-md, .text-display-lg'
     );
-    expect(figtree?.searchParams.get('family')).toBe(
-      'Figtree:ital,wght@0,300..900;1,300..900'
-    );
+    expect(css).toContain('font-weight: var(--font-weight-semibold)');
+  });
+
+  it('gates every decorative motion rule behind the motion class and the system setting', () => {
+    const css = read('src/frontend/theme.css');
+    const flat = css.replace(/\s+/g, ' ');
+    expect(flat).toContain('.overlay-motion .overlay-widget-body');
+    expect(css).toContain(':has([data-garage-cover])');
+    expect(flat).toContain('.overlay-motion .overlay-flash');
+    expect(flat).toContain('transition: none');
+    expect(css).toContain('prefers-reduced-motion: no-preference');
   });
 
   describe('the widget preview', () => {
-    it('may load the stylesheets and the fonts the other windows load', () => {
+    it('allows nothing from outside', () => {
       const policy = previewPolicy();
-      expect(policy.get('style-src')).toContain('https://fonts.googleapis.com');
-      expect(policy.get('font-src')).toContain('https://fonts.gstatic.com');
-    });
-
-    it('allows nothing else from outside', () => {
-      const policy = previewPolicy();
-      expect(policy.get('style-src')).toEqual([
-        "'self'",
-        "'unsafe-inline'",
-        'https://fonts.googleapis.com',
-      ]);
-      expect(policy.get('font-src')).toEqual([
-        "'self'",
-        'data:',
-        'https://fonts.gstatic.com',
-      ]);
+      expect(policy.get('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
+      expect(policy.get('font-src')).toEqual(["'self'", 'data:']);
       expect(policy.get('default-src')).toEqual(["'self'"]);
       expect(policy.get('script-src')).toEqual(["'self'"]);
       expect(policy.get('connect-src')).toEqual(["'self'"]);

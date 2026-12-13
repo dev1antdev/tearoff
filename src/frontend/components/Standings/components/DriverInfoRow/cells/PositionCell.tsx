@@ -41,7 +41,14 @@ export const PositionCell = memo(
         data-column="position"
         className={`w-auto text-center ${pxClass} whitespace-nowrap ${positionColor} ${textColor}`}
       >
-        {position !== undefined && isFinite(position) ? position : ''}
+        {position !== undefined && isFinite(position) ? (
+          // A new place flashes once: the key remount restarts the animation.
+          <span key={position} className="overlay-flash">
+            {position}
+          </span>
+        ) : (
+          ''
+        )}
       </td>
     );
   }

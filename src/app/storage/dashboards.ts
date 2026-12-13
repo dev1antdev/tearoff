@@ -326,6 +326,20 @@ export const withDashboardDefaults = (
     generalSettings.redesignDefaultsApplied = true;
   }
 
+  // The overlay's default weight moved from Normal to Medium. A stored
+  // Normal cannot be told apart from one nobody chose, so a profile moves
+  // once; Lato has no Medium, so a profile on it keeps Normal. Read from the
+  // stored settings, like the move above.
+  const movesToMedium = dashboard.generalSettings?.mediumWeightApplied !== true;
+  if (movesToMedium) {
+    const storedWeight = dashboard.generalSettings?.fontWeight;
+    const untouched = storedWeight === undefined || storedWeight === 'normal';
+    if (untouched && generalSettings.fontType !== 'lato') {
+      generalSettings.fontWeight = 'medium';
+    }
+    generalSettings.mediumWeightApplied = true;
+  }
+
   return {
     ...dashboard,
     generalSettings,

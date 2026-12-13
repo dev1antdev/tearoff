@@ -33,7 +33,7 @@ export const WidgetScale = ({ scale, exact, children }: WidgetScaleProps) => {
   return (
     <div className="w-full h-full overflow-hidden" data-widget-scale={percent}>
       <div
-        className="origin-top-left"
+        className="origin-top-left overlay-widget-body"
         style={{
           width: `${100 / relativeScale}%`,
           height: `${100 / relativeScale}%`,

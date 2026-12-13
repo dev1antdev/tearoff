@@ -117,4 +117,44 @@ describe('HideUIWrapper', () => {
     );
     expect(screen.getByTestId('widget')).toBeTruthy();
   });
+
+  it('snaps instead of fading once motion is off', () => {
+    install();
+    const view = render(
+      <HideUIWrapper motion>
+        <div data-testid="widget">widget</div>
+      </HideUIWrapper>
+    );
+    view.rerender(
+      <HideUIWrapper motion={false}>
+        <div data-testid="widget">widget</div>
+      </HideUIWrapper>
+    );
+    const wrapper = screen.getByTestId('widget').parentElement;
+    // A transition already running would not be cancelled by dropping the
+    // class alone: it is switched off explicitly.
+    expect(wrapper?.style.transition).toBe('none');
+    expect(wrapper?.style.opacity).toBe('1');
+    expect(wrapper?.className).not.toContain('transition-');
+  });
+
+  it('fades the overlay out and back in when motion is on', () => {
+    install();
+    render(
+      <HideUIWrapper motion>
+        <div data-testid="widget">widget</div>
+      </HideUIWrapper>
+    );
+    const wrapper = screen.getByTestId('widget').parentElement;
+    expect(wrapper?.className).toContain('transition-[opacity,visibility]');
+    expect(wrapper?.className).toContain('opacity-100');
+
+    act(() => toggle?.(true));
+    expect(wrapper?.className).toContain('invisible');
+    expect(wrapper?.className).toContain('opacity-0');
+
+    act(() => toggle?.(false));
+    expect(wrapper?.className).toContain('opacity-100');
+    expect(wrapper?.className).not.toContain('invisible');
+  });
 });

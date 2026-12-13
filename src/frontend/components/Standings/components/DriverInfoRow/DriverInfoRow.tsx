@@ -969,6 +969,7 @@ export const DriverInfoRow = memo((props: DriverRowInfoProps) => {
     <tr
       key={carIdx}
       ref={rowRef}
+      data-flip-key={hidden ? undefined : String(carIdx)}
       {...(onSelectCar && {
         role: 'button',
         tabIndex: 0,

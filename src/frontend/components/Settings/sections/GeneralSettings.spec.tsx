@@ -126,10 +126,41 @@ describe('individual window setting', () => {
     ).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('switches the overlay animations off and saves the choice', () => {
+    render(<GeneralSettings />);
+    const toggle = screen.getByRole('switch', { name: 'Animations' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(toggle);
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        generalSettings: expect.objectContaining({ overlayAnimations: false }),
+      })
+    );
+  });
+
+  it('saves only the animation choice into the profile that is open', () => {
+    const view = render(<GeneralSettings />);
+    // The header picker switches profiles with this page still mounted.
+    const opened = {
+      widgets: [{ id: 'standings', enabled: true }],
+      generalSettings: { fontSize: 'lg', simulator: 'lmu', fontWeight: 'bold' },
+    } as unknown as DashboardLayout;
+    mocks.dashboard = opened;
+    view.rerender(<GeneralSettings />);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Animations' }));
+
+    expect(mocks.update).toHaveBeenLastCalledWith({
+      ...opened,
+      generalSettings: { ...opened.generalSettings, overlayAnimations: false },
+    });
+  });
+
   it('shows the selected overlay font configuration without saving on mount', () => {
     render(<GeneralSettings />);
     const sample = screen.getByRole('figure', { name: 'Overlay font sample' });
-    expect(sample).toHaveTextContent('Figtree / Normal / Medium');
+    expect(sample).toHaveTextContent('Figtree / Medium / Medium');
     expect(mocks.update).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole('combobox', { name: 'Overlay font' }), {
       target: { value: 'inter' },
