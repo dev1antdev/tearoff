@@ -3,6 +3,7 @@ import logger from '../../logger';
 import type { OverlayManager } from '../../overlayManager';
 import type { SessionLifecycle } from '../../sessionLifecycle';
 import type { ChannelBus } from '../channelBridge';
+import { SdkBridgeBuildCancelled } from './buildCancellation';
 
 /**
  * The LMU bridge's telemetry loop is the only thing that ever reports the sim
@@ -1201,5 +1202,44 @@ describe('publishLmuSDKEvents resilience', () => {
 
     expect(lifecycle._onSession).toHaveBeenCalledTimes(sessionCalls);
     expect(sessionPublishCount(overlayManager)).toBe(sessionsPublished);
+  });
+});
+
+describe('publishLmuSDKEvents stopped while it is being built', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sdkState.running = true;
+    sdkState.readThrows = false;
+    sdkState.trackName = 'Test Track';
+  });
+
+  it('publishes nothing when it is stopped before the build starts', async () => {
+    const overlayManager = createOverlayManager();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+
+    await expect(
+      publishLmuSDKEvents(overlayManager, undefined, undefined, () => true)
+    ).rejects.toBeInstanceOf(SdkBridgeBuildCancelled);
+
+    expect(overlayManager.publishMessage).not.toHaveBeenCalled();
+    expect(overlayManager.onOverlayReady).not.toHaveBeenCalled();
+  });
+
+  it('releases what a later boundary had acquired', async () => {
+    const overlayManager = createOverlayManager();
+    let checks = 0;
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+
+    await expect(
+      publishLmuSDKEvents(overlayManager, undefined, undefined, () => {
+        checks += 1;
+        return checks > 1;
+      })
+    ).rejects.toBeInstanceOf(SdkBridgeBuildCancelled);
+
+    expect(overlayManager.publishMessage).not.toHaveBeenCalled();
+    expect(overlayManager.onOverlayReady).not.toHaveBeenCalled();
+    expect(restState.poller.stop).toHaveBeenCalled();
+    expect(liveStandingsSpies.stop).toHaveBeenCalled();
   });
 });

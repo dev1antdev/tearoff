@@ -94,6 +94,10 @@ import {
 import { app } from 'electron';
 import path from 'node:path';
 import { createSubscriberNotifier } from './subscriberNotifier';
+import {
+  SdkBridgeBuildCancelled,
+  type BridgeBuildGuard,
+} from './buildCancellation';
 
 /**
  * Poll cadence for the LMU shared-memory frame.
@@ -211,12 +215,15 @@ const perfTelemetryDeliveryEnabled =
 export async function publishLmuSDKEvents(
   overlayManager: OverlayManager,
   lifecycle?: SessionLifecycle,
-  channelBus?: ChannelBus
+  channelBus?: ChannelBus,
+  aborted?: BridgeBuildGuard
 ): Promise<IrSdkSourceBridge> {
   logger.info(
     '[lmuSdkBridge] Loading Le Mans Ultimate shared-memory bridge...'
   );
   const { NativeLmu } = await import('../../lmu/native');
+  // Nothing is acquired yet, so a build stopped here has nothing to release.
+  if (aborted?.()) throw new SdkBridgeBuildCancelled();
   const sdk = new NativeLmu();
   const mapBuilder = new LmuTrackMapBuilder();
   const mapStorage = new LmuTrackMapStorage(
@@ -343,6 +350,20 @@ export async function publishLmuSDKEvents(
           },
         })
       : undefined;
+
+  /**
+   * Stops a build the caller no longer wants, before anything of this bridge
+   * reaches a window: releases only what this build acquired.
+   */
+  const abortBuild = (): never => {
+    processorHost?.dispose();
+    restPoller.stop();
+    liveStandings?.stop();
+    perfMetrics.stopReporting();
+    sdk.stop();
+    throw new SdkBridgeBuildCancelled();
+  };
+  if (aborted?.()) abortBuild();
 
   let shouldStop = false;
   let lastRunningState: boolean | undefined = undefined;
@@ -486,6 +507,7 @@ export async function publishLmuSDKEvents(
   // Try to connect to the shared-memory map immediately so the renderer isn't
   // left on a stale running state while LMU loads.
   sdk.start();
+  if (aborted?.()) abortBuild();
   const initialRunningState = sdk.isRunning();
   lastRunningState = initialRunningState;
   overlayManager.publishMessage('runningState', initialRunningState);

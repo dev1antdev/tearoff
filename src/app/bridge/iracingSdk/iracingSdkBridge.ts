@@ -20,6 +20,10 @@ import { livePlayerStintSource } from '../../processors/livePlayerStint';
 import { getSystemLoadSampler } from '../../services/systemLoadSampler';
 import { getActiveRacePlan } from '../../services/racePlanSource';
 import { createSubscriberNotifier } from './subscriberNotifier';
+import {
+  SdkBridgeBuildCancelled,
+  type BridgeBuildGuard,
+} from './buildCancellation';
 
 // Keys consumed by the renderer. Anything outside this set is dropped before
 // the telemetry object crosses the IPC boundary — reducing structured-clone
@@ -151,7 +155,8 @@ const SESSION_POLL_INTERVAL = 500;
 export async function publishIRacingSDKEvents(
   overlayManager: OverlayManager,
   lifecycle?: SessionLifecycle,
-  channelBus?: ChannelBus
+  channelBus?: ChannelBus,
+  aborted?: BridgeBuildGuard
 ): Promise<IrSdkSourceBridge> {
   logger.info('[iracingSdkBridge] Loading iRacing SDK bridge...');
   const isTapeReplay = Boolean(process.env.IRDASHIES_TELEMETRY_REPLAY);
@@ -175,6 +180,25 @@ export async function publishIRacingSDKEvents(
     disposers.length = 0;
   };
   const notify = createSubscriberNotifier('iracingSdkBridge');
+  /** False only for a build stopped before it published anything. */
+  let clearSessionOnStop = true;
+
+  /**
+   * Stops a build the caller no longer wants: releases what was acquired and
+   * throws, before anything of this bridge reaches a window.
+   */
+  /**
+   * Stops a build the caller no longer wants: releases what was acquired and
+   * throws, before anything of this bridge reaches a window. The session
+   * cache is left alone: nothing was published, and it belongs to whichever
+   * bridge replaced this one.
+   */
+  const abortIfStopped = () => {
+    if (!aborted?.()) return;
+    clearSessionOnStop = false;
+    stop();
+    throw new SdkBridgeBuildCancelled();
+  };
 
   try {
     disposers.push(() => perfMetrics.stopReporting());
@@ -216,6 +240,7 @@ export async function publishIRacingSDKEvents(
         ).getRacePlanHistoryStore()
       : undefined;
     await racePlanHistory?.load();
+    abortIfStopped();
     const processorHost =
       channelBus && referenceLapStorage
         ? createDefaultProcessorHost({
@@ -279,7 +304,7 @@ export async function publishIRacingSDKEvents(
     let latestSession: Session | null = null;
     disposers.push(() => {
       latestSession = null;
-      overlayManager.clearLatestSessionData?.();
+      if (clearSessionOnStop) overlayManager.clearLatestSessionData?.();
     });
     let replayRefreshPending = false;
     const offReplayDemand = isTapeReplay
@@ -326,6 +351,7 @@ export async function publishIRacingSDKEvents(
     disposers.push(() => sdk.stopSDK());
     sdk.autoEnableTelemetry = true;
     await sdk.ready();
+    abortIfStopped();
     if (
       perfRunConfig.enabled &&
       (process.env.IRDASHIES_IRSDK_REPLAY === '1' || isTapeReplay)
@@ -347,6 +373,7 @@ export async function publishIRacingSDKEvents(
       isLifecycleEntered = false;
       lifecycle?._onDisconnect();
     });
+    abortIfStopped();
     overlayManager.publishMessage('runningState', initialRunningState);
     runningStateCallbacks.forEach((callback) =>
       notify(callback, initialRunningState)

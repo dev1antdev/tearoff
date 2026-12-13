@@ -58,6 +58,7 @@ vi.mock('../../logger', () => ({
 import logger from '../../logger';
 import { createSessionLifecycle } from '../../sessionLifecycle';
 import { publishIRacingSDKEvents } from './iracingSdkBridge';
+import { SdkBridgeBuildCancelled } from './buildCancellation';
 
 describe('publishIRacingSDKEvents session polling', () => {
   beforeEach(() => {
@@ -86,6 +87,7 @@ describe('publishIRacingSDKEvents session polling', () => {
     onOverlayReady: vi.fn(() => offOverlayReady),
     publishMessage: vi.fn(),
     publishMessageToOverlay: vi.fn(),
+    clearLatestSessionData: vi.fn(),
     hasTelemetryInspectorSubscribers: () => false,
   });
 
@@ -579,5 +581,25 @@ describe('publishIRacingSDKEvents session polling', () => {
     expect(mockStopReporting).toHaveBeenCalledOnce();
     expect(mockWaitForData).toHaveBeenCalledTimes(reads);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('publishIRacingSDKEvents stopped while it is being built', () => {
+  it('publishes nothing and leaves the session cache alone', async () => {
+    const overlayManager = {
+      onOverlayReady: vi.fn(),
+      publishMessage: vi.fn(),
+      publishMessageToOverlay: vi.fn(),
+      clearLatestSessionData: vi.fn(),
+      hasTelemetryInspectorSubscribers: vi.fn(() => false),
+    } as unknown as Parameters<typeof publishIRacingSDKEvents>[0];
+
+    const { publishIRacingSDKEvents } = await import('./iracingSdkBridge');
+    await expect(
+      publishIRacingSDKEvents(overlayManager, undefined, undefined, () => true)
+    ).rejects.toBeInstanceOf(SdkBridgeBuildCancelled);
+
+    expect(overlayManager.publishMessage).not.toHaveBeenCalled();
+    expect(overlayManager.clearLatestSessionData).not.toHaveBeenCalled();
   });
 });
