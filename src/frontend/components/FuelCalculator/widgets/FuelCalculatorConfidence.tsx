@@ -1,7 +1,7 @@
 import React from 'react';
 import { WarningCircleIcon } from '@phosphor-icons/react';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
-import type { FuelDisplayUnit } from '../fuelCalculations';
+import type { FuelDisplayUnit } from '@irdashies/domain';
 
 export type ConfidenceLevel = 'high' | 'medium' | 'low' | 'very-low';
 

@@ -6,7 +6,10 @@ import {
   type LayoutNode,
 } from '@irdashies/types';
 import { layoutTreeHas } from '@irdashies/domain/layoutTree';
-import { lapTraceElementSide, resolveLapTraceLayoutTree } from './layoutTree';
+import {
+  lapTraceElementSide,
+  resolveLapTraceLayoutTree,
+} from '@irdashies/domain';
 
 const box = (
   widgets: string[],

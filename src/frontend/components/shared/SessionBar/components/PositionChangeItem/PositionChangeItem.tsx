@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { useGridPlaceChange } from '@irdashies/domain';
-import { RatingChange } from '../../../../../shared/RatingChange/RatingChange';
+import { RatingChange } from '../../../RatingChange/RatingChange';
 import { sessionBarItemWrapperClass } from '../../sessionBarItemWrapperClass';
 import type { SessionBarItemProps } from '../../sessionBarItemTypes';
 

@@ -7,7 +7,7 @@ import {
 } from '@irdashies/context';
 import type { GeneralSettingsType } from '@irdashies/types';
 import { useCarBehind } from './hooks/useCarBehind';
-import { useFasterCarsSettings } from './hooks/useFasterCarsSettings';
+import { useFasterCarsSettings } from '@irdashies/domain';
 import { getTailwindStyle } from '@irdashies/utils/colors';
 import {
   DriverRatingBadge,

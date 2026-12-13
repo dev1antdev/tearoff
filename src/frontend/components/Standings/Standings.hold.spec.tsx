@@ -50,7 +50,7 @@ vi.mock('./hooks/useTrackLimitsMax', () => ({
 vi.mock('./components/TitleBar/TitleBar', () => ({
   TitleBar: () => <div data-testid="title-bar" />,
 }));
-vi.mock('./components/SessionBar/SessionBar', () => ({
+vi.mock('../shared/SessionBar/SessionBar', () => ({
   SessionBar: () => <div data-testid="session-bar" />,
 }));
 vi.mock('./components/DriverClassHeader/DriverClassHeader', () => ({

@@ -1,4 +1,4 @@
-import { trackLimitsTone as toneFor } from '../../../shared/trackLimitsTone';
+import { trackLimitsTone as toneFor } from '../trackLimitsTone';
 
 /**
  * LMU's track-limits penalty points, in the sim's own form.

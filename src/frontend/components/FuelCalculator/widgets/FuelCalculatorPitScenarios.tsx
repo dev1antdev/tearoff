@@ -1,6 +1,6 @@
 import React from 'react';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
-import { refuelLevelPercent, type FuelDisplayUnit } from '../fuelCalculations';
+import { refuelLevelPercent, type FuelDisplayUnit } from '@irdashies/domain';
 import { useFuelProjectionSnapshot } from '@irdashies/context';
 
 /**

@@ -9,7 +9,7 @@ import type {
 import { mapLmuTelemetry } from '../../src/app/lmu/mapTelemetry';
 import { fixture } from '../../src/app/lmu/rawFixture';
 import { SessionBarProcessor } from '../../src/app/processors/SessionBarProcessor';
-import { HumidityItem } from '../../src/frontend/components/Standings/components/SessionBar/components/HumidityItem/HumidityItem';
+import { HumidityItem } from '../../src/frontend/components/shared/SessionBar/components/HumidityItem/HumidityItem';
 
 const previousBridge = window.channelBridge;
 afterEach(() => {

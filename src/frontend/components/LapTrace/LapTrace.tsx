@@ -33,7 +33,10 @@ import {
 } from './components/LastCornerPanel';
 import { invalidLapMessage } from './invalidLapMessage';
 import { useLapTraceSettings } from './hooks/useLapTraceSettings';
-import { lapTraceElementSide, resolveLapTraceLayoutTree } from './layoutTree';
+import {
+  lapTraceElementSide,
+  resolveLapTraceLayoutTree,
+} from '@irdashies/domain';
 import {
   layoutTreeHas,
   withoutRepeatedElements,

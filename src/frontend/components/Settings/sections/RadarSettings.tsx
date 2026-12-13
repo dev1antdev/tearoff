@@ -14,7 +14,7 @@ import {
   profileView,
   type RadarProfileId,
 } from '@irdashies/domain/radar/radarProfile';
-import { withRadarDefaults } from '../../Radar/hooks/useRadarSettings';
+import { withRadarDefaults } from '@irdashies/domain';
 import { SettingToggleRow } from '../components/SettingToggleRow';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { ARC_STYLES } from './RadarSettings/ArcControls';

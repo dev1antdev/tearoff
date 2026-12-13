@@ -3,7 +3,7 @@ import {
   useDrivingState,
   useSessionVisibility,
 } from '@irdashies/context';
-import { SessionBar } from '../Standings/components/SessionBar/SessionBar';
+import { SessionBar } from '../shared/SessionBar/SessionBar';
 import { useInformationBarSettings } from '@irdashies/domain';
 import { IconContext } from '@phosphor-icons/react';
 import { OVERLAY_ICONS } from '@irdashies/utils/overlayIcons';

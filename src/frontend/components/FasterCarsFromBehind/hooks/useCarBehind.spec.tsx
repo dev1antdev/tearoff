@@ -4,14 +4,14 @@ import { useCarBehind } from './useCarBehind';
 import type { Standings } from '@irdashies/domain';
 import * as driverRelativesModule from '@irdashies/domain/standings/useDriverRelatives';
 import * as driverStandingsModule from '@irdashies/domain/standings/useDriverPositions';
-import * as fasterCarsSettingsModule from './useFasterCarsSettings';
+import * as fasterCarsSettingsModule from '@irdashies/domain';
 
 type DriverRelative = Standings & { relativePct: number; delta: number };
 
 // Mock the hooks
 vi.mock('@irdashies/domain/standings/useDriverRelatives');
 vi.mock('@irdashies/domain/standings/useDriverPositions');
-vi.mock('./useFasterCarsSettings');
+vi.mock('@irdashies/domain');
 
 describe('useCarBehind', () => {
   const createMockDriver = (

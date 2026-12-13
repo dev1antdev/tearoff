@@ -1,6 +1,6 @@
 import React from 'react';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
-import type { FuelDisplayUnit } from '../fuelCalculations';
+import type { FuelDisplayUnit } from '@irdashies/domain';
 import { getFuelStatusColors } from './FuelCalculatorGauge';
 
 interface FuelCalculatorWidgetProps {

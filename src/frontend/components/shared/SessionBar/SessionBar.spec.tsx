@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGeneralSettings, useSessionBarSnapshot } from '@irdashies/context';
-import { useCurrentTime } from '../../hooks/useCurrentTime';
+import { useCurrentTime } from '@irdashies/domain';
 import { SessionBar } from './SessionBar';
 import type { SessionBarConfig } from '@irdashies/types';
 import { isSessionBarItemEnabled } from './sessionBarItemRegistry';
@@ -15,7 +15,7 @@ vi.mock('@irdashies/context', async () => {
     useSessionBarSnapshot: vi.fn(),
   };
 });
-vi.mock('../../hooks/useCurrentTime');
+vi.mock('@irdashies/domain');
 vi.mock('@irdashies/domain/weather/useTrackRubberedState');
 
 const baseSettings = {

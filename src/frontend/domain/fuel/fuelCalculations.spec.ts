@@ -29,7 +29,7 @@ import {
   FLAG_CAUTION,
   FLAG_RED,
 } from './fuelCalculations';
-import type { FuelLapData } from './types';
+import type { FuelLapData } from '@irdashies/types';
 
 describe('fuelCalculations', () => {
   describe('validateLapData', () => {

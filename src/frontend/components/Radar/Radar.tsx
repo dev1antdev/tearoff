@@ -22,7 +22,7 @@ import {
   type RadarCarAppearance,
   type RadarFrame,
 } from './components/RadarDisplay';
-import { useRadarSettings } from './hooks/useRadarSettings';
+import { useRadarSettings } from '@irdashies/domain';
 import { resolveCarSize, type CarSize } from '@irdashies/domain/radar/carSizes';
 import {
   nearestDistance,

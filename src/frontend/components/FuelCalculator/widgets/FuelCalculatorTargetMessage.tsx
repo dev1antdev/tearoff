@@ -3,7 +3,7 @@ import {
   formatFuel,
   refuelLevelPercent,
   type FuelDisplayUnit,
-} from '../fuelCalculations';
+} from '@irdashies/domain';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
 import { useFuelProjectionSnapshot } from '@irdashies/context';
 

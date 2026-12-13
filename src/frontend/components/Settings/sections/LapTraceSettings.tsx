@@ -46,7 +46,7 @@ import {
   LAP_TRACE_ELEMENTS,
   lapTraceElementSide,
   resolveLapTraceLayoutTree,
-} from '../../LapTrace/layoutTree';
+} from '@irdashies/domain';
 import {
   isEmptyLayoutTree,
   layoutTreeHas,
