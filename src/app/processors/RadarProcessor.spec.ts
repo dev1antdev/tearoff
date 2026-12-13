@@ -38,6 +38,12 @@ interface FrameOptions {
   carLeftRight?: number;
   brake?: number;
   sessionFlags?: number;
+  /** LMU's own offsets, per car, from the player's heading frame. */
+  relative?: {
+    available: boolean[];
+    lateral: number[];
+    longitudinal: number[];
+  };
 }
 
 const frame = ({
@@ -51,6 +57,7 @@ const frame = ({
   carLeftRight = CarLeftRight.Clear,
   brake = 0,
   sessionFlags = 0,
+  relative,
 }: FrameOptions) =>
   ({
     SessionTime: { value: [time] },
@@ -63,6 +70,13 @@ const frame = ({
     CarLeftRight: { value: [carLeftRight] },
     Brake: { value: [brake] },
     SessionFlags: { value: [sessionFlags] },
+    ...(relative
+      ? {
+          LmuCarIdxRelativeAvailable: { value: relative.available },
+          LmuCarIdxRelativeLateral: { value: relative.lateral },
+          LmuCarIdxRelativeLongitudinal: { value: relative.longitudinal },
+        }
+      : {}),
   }) as unknown as Telemetry;
 
 /** Lap fraction for a distance in metres on the test track. */
@@ -99,6 +113,91 @@ describe('RadarProcessor', () => {
     expect(cars[0].dist).toBeCloseTo(-8);
     expect(cars[1].dist).toBeCloseTo(30);
     expect(cars.every((car) => car.lane === 0)).toBe(true);
+    // No world data anywhere: iRacing's path is untouched.
+    expect(cars.every((car) => car.measured === null)).toBe(true);
+  });
+
+  it("carries the sim's measured offset for a car near the player", () => {
+    const processor = createProcessor();
+    processor.onFrame(
+      frame({
+        time: 1,
+        pcts: [0.5, 0.5 + m(30)],
+        relative: {
+          available: [false, true],
+          lateral: [0, -3.1],
+          longitudinal: [0, 1.2],
+        },
+      })
+    );
+
+    const car = processor.snapshot().cars.find((each) => each.carIdx === 1);
+    // Ahead and to the left of the player's car; the track distance stays.
+    expect(car?.measured).toEqual({ ahead: 1.2, left: 3.1 });
+    expect(car?.laneSource).toBe('world');
+    expect(car?.dist).toBeCloseTo(30);
+  });
+
+  it('measures nothing while the camera is on another car', () => {
+    const processor = createProcessor();
+    processor.onFrame(
+      frame({
+        time: 1,
+        pcts: [0.5, 0.5 + m(30), 0.5 + m(60)],
+        camCarIdx: 1,
+        relative: {
+          available: [false, false, true],
+          lateral: [0, 0, -2],
+          longitudinal: [0, 0, 4],
+        },
+      })
+    );
+
+    const car = processor.snapshot().cars.find((each) => each.carIdx === 2);
+    expect(car?.measured).toBeNull();
+    expect(car?.laneSource).not.toBe('world');
+  });
+
+  it('never lets the spotter put an unmeasured car in a lane it guessed', () => {
+    const processor = createProcessor();
+    processor.onFrame(
+      frame({
+        time: 1,
+        pcts: [0.5, 0.5 - m(2), 0.5 + m(10)],
+        carLeftRight: CarLeftRight.CarLeft,
+        relative: {
+          available: [false, false, true],
+          lateral: [0, 0, -3],
+          longitudinal: [0, 0, 10],
+        },
+      })
+    );
+
+    const cars = processor.snapshot().cars;
+    const behind = cars.find((each) => each.carIdx === 1);
+    expect(behind?.lane).toBe(0);
+    expect(behind?.laneSource).toBe('none');
+  });
+
+  it('keeps a measured car whatever its distance along the track', () => {
+    const processor = createProcessor();
+    processor.onFrame(
+      frame({
+        time: 1,
+        pcts: [0.5, 0.5 + m(180), 0.5 - m(130)],
+        relative: {
+          available: [false, true, false],
+          lateral: [0, 15.9, 0],
+          longitudinal: [0, 2, 0],
+        },
+      })
+    );
+
+    const cars = processor.snapshot().cars;
+    // The unmeasured car past the payload bound is dropped; the measured one
+    // (16 m away on the disc) is kept though it is 180 m round the lap.
+    expect(cars.map((each) => each.carIdx)).toEqual([1]);
+    expect(cars[0].measured).not.toBeNull();
   });
 
   it('measures across the start/finish line by the short way', () => {

@@ -265,6 +265,14 @@ export interface RadarCar {
   carIdx: number;
   /** Metres along the track from the focus car; positive is ahead. */
   dist: number;
+  /**
+   * Where the car is relative to the focus car, measured from world
+   * positions where the sim publishes them (LMU, cars within ~20 m of the
+   * player's own car): metres ahead (+) and to the LEFT (+), in the focus
+   * car's heading frame. Null where only the track distance and the lane
+   * estimate exist.
+   */
+  measured: { ahead: number; left: number } | null;
   /** Rate of change of `dist` in m/s; positive means pulling away ahead. */
   relativeSpeed: number;
   /**
@@ -277,9 +285,11 @@ export interface RadarCar {
    * Where `lane` came from: the standing-start grid or the pace line (both
    * known from the sim), the spotter calling this car alongside, a side
    * remembered after the overlap ended, a guess that two rivals level with
-   * each other must be side by side, or nothing (drawn in our lane).
+   * each other must be side by side, the sim's own world positions
+   * (`'world'`, placement in `measured`), or nothing (drawn in our lane).
    */
-  laneSource: 'none' | 'grid' | 'pace' | 'spotter' | 'memory' | 'pair';
+  laneSource:
+    'none' | 'grid' | 'pace' | 'spotter' | 'memory' | 'pair' | 'world';
   onPitRoad: boolean;
   offTrack: boolean;
 }

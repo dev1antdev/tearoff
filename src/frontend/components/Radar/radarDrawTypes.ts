@@ -20,7 +20,42 @@ export interface RadarDrawCar {
   fill: string;
   textColor: string;
   label: string;
+  /**
+   * Opacity multiplier: 1 for a car in place, fading in when it appears and
+   * out while `leaving`. Absent means 1.
+   */
+  alpha?: number;
+  /** Gone from the snapshot: drawn fading out, with no cues. */
+  leaving?: boolean;
+  /**
+   * Close enough to the side to raise overlap strips, alongside/close
+   * warnings and dive hints. Absent means true.
+   */
+  warnable?: boolean;
+  /** Placed from the sim's measured offset, not from the lane estimate. */
+  measured?: boolean;
 }
+
+/**
+ * Metres to the side within which a car counts as alongside. LMU's own
+ * spotter uses the same limit (MAX_LATERAL_DISTANCE in its proximity maths):
+ * a car on the other leg of a hairpin can be level with us and never touch.
+ */
+export const ALONGSIDE_MAX_LATERAL_M = 4.2;
+
+/**
+ * Whether a car raises proximity cues: overlap strips, alongside/close
+ * warnings and dive hints. A car measured well off to the side is on another
+ * part of the track, and one that has left the snapshot is fading out.
+ *
+ * Hazards are deliberately not gated by this: a car in trouble is warned
+ * about wherever it is on the disc, and that marker has nothing to do with
+ * being alongside.
+ */
+export const raisesProximityCues = (car: {
+  warnable?: boolean;
+  leaving?: boolean;
+}): boolean => car.warnable !== false && car.leaving !== true;
 
 export type WarningLevel = 'none' | 'close' | 'alongside';
 
