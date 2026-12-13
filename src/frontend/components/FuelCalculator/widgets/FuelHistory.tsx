@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { FuelCalculatorSettings, FuelCalculation } from '../types';
-import { MAX_LAP_HISTORY, useFuelStore } from '../FuelStore';
+import { MAX_LAP_HISTORY, useFuelStore } from '@irdashies/context';
 import { useDashboard } from '@irdashies/context';
 import { formatFuel, type FuelDisplayUnit } from '../fuelCalculations';
 import { demoFuelHistory } from '../demoData';
