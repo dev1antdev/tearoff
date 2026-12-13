@@ -11,6 +11,7 @@ import type { ChannelBus } from '../channelBridge';
 import { getSimDefinitions } from './sims/registry';
 import { selectDetectedSimulator } from './simSelection';
 import type { SimDefinition, SimProbe } from './sims/types';
+import { createSubscriberNotifier } from './subscriberNotifier';
 
 const RETRY_INTERVAL = 1000;
 
@@ -52,6 +53,11 @@ export async function publishAutoDetectedSdkEvents(
   const sessionCallbacks = new Set<(value: Session) => void>();
   const runningStateCallbacks = new Set<(value: boolean) => void>();
   let lastRunningState: boolean | undefined;
+  // The façade is the bridge most installs actually hand out (the simulator
+  // preference defaults to 'auto'), so a subscriber throwing here must cost
+  // that subscriber's call and nothing else -- the sim's own watchdog
+  // included.
+  const notify = createSubscriberNotifier('autoDetectSdkBridge');
 
   const definitions = getSimDefinitions();
 
@@ -246,14 +252,14 @@ export async function publishAutoDetectedSdkEvents(
     let sawRunning = false;
     const subscriptions = [
       bridge.onTelemetry((value) =>
-        telemetryCallbacks.forEach((callback) => callback(value))
+        telemetryCallbacks.forEach((callback) => notify(callback, value))
       ),
       bridge.onSessionData((value) =>
-        sessionCallbacks.forEach((callback) => callback(value))
+        sessionCallbacks.forEach((callback) => notify(callback, value))
       ),
       bridge.onRunningState((value) => {
         lastRunningState = value;
-        runningStateCallbacks.forEach((callback) => callback(value));
+        runningStateCallbacks.forEach((callback) => notify(callback, value));
         if (value) {
           sawRunning = true;
           // Back on its own, so there is nothing to replace it with.
@@ -347,7 +353,7 @@ export async function publishAutoDetectedSdkEvents(
     },
     onRunningState: (callback) => {
       runningStateCallbacks.add(callback);
-      if (lastRunningState !== undefined) callback(lastRunningState);
+      if (lastRunningState !== undefined) notify(callback, lastRunningState);
       return () => runningStateCallbacks.delete(callback);
     },
     stop: () => {
