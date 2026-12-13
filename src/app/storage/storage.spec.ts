@@ -1,4 +1,12 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -19,6 +27,7 @@ import {
   readData,
   writeData,
   writeDataAsync,
+  writeFileAtomically,
 } from './storage';
 
 let fileNumber = 0;
@@ -33,6 +42,11 @@ describe('storage', () => {
     fs.mkdirSync(testDir, { recursive: true });
     logger.info.mockReset();
     logger.warn.mockReset();
+    logger.error.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(() => {
@@ -105,18 +119,20 @@ describe('storage', () => {
       expect(logger.info).not.toHaveBeenCalled();
     });
 
-    it('warns with the error when it cannot be read', () => {
+    it('reports a file it cannot read and starts from nothing', () => {
       // A folder where the file should be: the read fails, and not with
-      // "no such file".
+      // "no such file". Its state is unknown, so it is not replaced by an
+      // older copy or by defaults either.
       const file = nextFile();
       fs.mkdirSync(file);
 
-      loadDataFileAtStartup(file);
+      expect(loadDataFileAtStartup(file)).toBe('unreadable');
 
       expect(readData('dashboards', file)).toBeUndefined();
-      expect(logger.warn).toHaveBeenCalledWith(
-        'Failed to read config file',
-        expect.objectContaining({ code: expect.not.stringMatching('ENOENT') })
+      expect(logger.error).toHaveBeenCalledWith(
+        '%s could not be read at startup (%s); leaving it as it is',
+        path.basename(file),
+        'EISDIR'
       );
       expect(logger.info).not.toHaveBeenCalled();
     });
@@ -192,6 +208,215 @@ describe('storage', () => {
       loadDataFileAtStartup(file);
 
       expect(readData('dashboards', file)).toBeUndefined();
+    });
+
+    it('keeps its good backup when it is restored and rewritten', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, '{"dashboards":');
+      fs.writeFileSync(
+        `${file}.bak`,
+        JSON.stringify({ dashboards: { race: [] } })
+      );
+
+      expect(loadDataFileAtStartup(file)).toBe('loaded');
+      await flushStorageWritesOnShutdown();
+
+      // The file being replaced does not parse, so it is not the one to keep
+      // beside it: the next start would have nothing to restore from.
+      expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+    });
+
+    it('does not back up a file that parses but is not one it can read', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, '[]');
+      fs.writeFileSync(
+        `${file}.bak`,
+        JSON.stringify({ dashboards: { race: [] } })
+      );
+
+      expect(loadDataFileAtStartup(file)).toBe('loaded');
+      expect(readData('dashboards', file)).toEqual({ race: [] });
+      await flushStorageWritesOnShutdown();
+
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+      expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+    });
+
+    /** Every write of a `.bak.<pid>.tmp` fails with ENOSPC. */
+    const failBackupWrite = () => {
+      const original = fs.promises.writeFile;
+      return vi.spyOn(fs.promises, 'writeFile').mockImplementation(((
+        target: fs.PathLike,
+        data: unknown,
+        options?: unknown
+      ) => {
+        if (
+          typeof target === 'string' &&
+          target.endsWith(`.bak.${process.pid}.tmp`)
+        ) {
+          return Promise.reject(
+            Object.assign(new Error('no space'), { code: 'ENOSPC' })
+          );
+        }
+        return original(target as never, data as never, options as never);
+      }) as typeof fs.promises.writeFile);
+    };
+
+    it('still writes the file when its backup cannot be updated', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, JSON.stringify({ key: 'old' }));
+      fs.writeFileSync(`${file}.bak`, JSON.stringify({ key: 'older' }));
+      failBackupWrite();
+
+      await writeFileAtomically(file, JSON.stringify({ key: 'new' }));
+
+      vi.restoreAllMocks();
+      // The change the user asked for is kept; the copy beside it is only
+      // behind, not cut short.
+      expect(fs.readFileSync(file, 'utf8')).toBe(
+        JSON.stringify({ key: 'new' })
+      );
+      expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(
+        JSON.stringify({ key: 'older' })
+      );
+      expect(
+        fs.readdirSync(testDir).filter((name) => name.endsWith('.tmp'))
+      ).toHaveLength(0);
+    });
+
+    it('does the same on the debounced path', async () => {
+      const file = nextFile();
+      loadDataFileAtStartup(file);
+      writeData('key', 'old', file);
+      await flushStorageWritesOnShutdown();
+      writeData('key', 'middle', file);
+      await flushStorageWritesOnShutdown();
+      failBackupWrite();
+
+      writeData('key', 'new', file);
+      await flushStorageWritesOnShutdown();
+
+      vi.restoreAllMocks();
+      expect(fs.readFileSync(file, 'utf8')).toBe(
+        JSON.stringify({ key: 'new' })
+      );
+      expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(
+        JSON.stringify({ key: 'old' })
+      );
+      expect(
+        fs.readdirSync(testDir).filter((name) => name.endsWith('.tmp'))
+      ).toHaveLength(0);
+    });
+
+    it('keeps its backup when the repair cannot replace the file', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, '{"dashboards":');
+      fs.writeFileSync(
+        `${file}.bak`,
+        JSON.stringify({ dashboards: { race: [] } })
+      );
+      const originalRename = fs.promises.rename;
+      vi.spyOn(fs.promises, 'rename').mockImplementation(((from, to) => {
+        if (to === file) {
+          return Promise.reject(
+            Object.assign(new Error('refused'), { code: 'EPERM' })
+          );
+        }
+        return originalRename(from, to);
+      }) as typeof fs.promises.rename);
+
+      expect(loadDataFileAtStartup(file)).toBe('loaded');
+      await flushStorageWritesOnShutdown();
+
+      expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+        dashboards: { race: [] },
+      });
+      expect(fs.readFileSync(file, 'utf8')).toBe('{"dashboards":');
+    });
+  });
+
+  describe('a file another program is holding', () => {
+    /** The sync read throws `code` for `match`, `times` times. */
+    const failReads = (match: string, code: string, times: number) => {
+      const original = fs.readFileSync;
+      let remaining = times;
+      return vi.spyOn(fs, 'readFileSync').mockImplementation(((
+        filePath: fs.PathOrFileDescriptor,
+        options?: unknown
+      ) => {
+        if (filePath === match && remaining > 0) {
+          remaining -= 1;
+          throw Object.assign(new Error(code), { code });
+        }
+        return original(filePath as never, options as never);
+      }) as typeof fs.readFileSync);
+    };
+
+    it('is waited out, and the newer file is what is loaded', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, JSON.stringify({ key: 'new' }));
+      fs.writeFileSync(`${file}.bak`, JSON.stringify({ key: 'old' }));
+      failReads(file, 'EBUSY', 1);
+
+      expect(loadDataFileAtStartup(file)).toBe('loaded');
+
+      expect(readData('key', file)).toBe('new');
+      await flushStorageWritesOnShutdown();
+      expect(fs.readFileSync(file, 'utf8')).toBe(
+        JSON.stringify({ key: 'new' })
+      );
+      expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(
+        JSON.stringify({ key: 'old' })
+      );
+    });
+
+    it('is reported when it stays locked, and nothing is changed', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, JSON.stringify({ key: 'new' }));
+      fs.writeFileSync(`${file}.bak`, JSON.stringify({ key: 'old' }));
+      failReads(file, 'EBUSY', Number.POSITIVE_INFINITY);
+
+      expect(loadDataFileAtStartup(file)).toBe('unreadable');
+
+      expect(readData('key', file)).toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith(
+        '%s could not be read at startup (%s); leaving it as it is',
+        path.basename(file),
+        'EBUSY'
+      );
+      await flushStorageWritesOnShutdown();
+      vi.restoreAllMocks();
+      expect(fs.readFileSync(file, 'utf8')).toBe(
+        JSON.stringify({ key: 'new' })
+      );
+      expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(
+        JSON.stringify({ key: 'old' })
+      );
+    });
+
+    it('is reported when it is the backup that stays locked', async () => {
+      const file = nextFile();
+      fs.writeFileSync(file, '{"key":');
+      fs.writeFileSync(`${file}.bak`, JSON.stringify({ key: 'old' }));
+      failReads(`${file}.bak`, 'EPERM', Number.POSITIVE_INFINITY);
+
+      expect(loadDataFileAtStartup(file)).toBe('unreadable');
+
+      await flushStorageWritesOnShutdown();
+      vi.restoreAllMocks();
+      expect(fs.readFileSync(file, 'utf8')).toBe('{"key":');
+      expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(
+        JSON.stringify({ key: 'old' })
+      );
     });
   });
 });

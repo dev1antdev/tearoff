@@ -19,6 +19,7 @@ import { createDefaultProcessorHost } from '../../processors/processorRegistry';
 import { livePlayerStintSource } from '../../processors/livePlayerStint';
 import { getSystemLoadSampler } from '../../services/systemLoadSampler';
 import { getActiveRacePlan } from '../../services/racePlanSource';
+import { createSubscriberNotifier } from './subscriberNotifier';
 
 // Keys consumed by the renderer. Anything outside this set is dropped before
 // the telemetry object crosses the IPC boundary — reducing structured-clone
@@ -142,25 +143,6 @@ const RETRY_INTERVAL = 1000;
 const SESSION_POLL_INTERVAL = 500;
 
 /**
- * Isolate synchronous subscriber failures without interrupting SDK delivery.
- * Log a persistent failure once, then allow logging again after recovery.
- */
-function createSubscriberNotifier() {
-  const failed = new WeakSet<object>();
-  return <T>(callback: (value: T) => void, value: T): void => {
-    try {
-      callback(value);
-      failed.delete(callback);
-    } catch (error) {
-      if (!failed.has(callback)) {
-        failed.add(callback);
-        logger.error('[iracingSdkBridge] Subscriber failed', error);
-      }
-    }
-  };
-}
-
-/**
  * Start live or tape SDK polling, retrying read failures until stopped.
  * The returned bridge owns all acquired resources; stopping it synchronously
  * disconnects an entered lifecycle and releases resources even if cleanup fails.
@@ -192,7 +174,7 @@ export async function publishIRacingSDKEvents(
     }
     disposers.length = 0;
   };
-  const notify = createSubscriberNotifier();
+  const notify = createSubscriberNotifier('iracingSdkBridge');
 
   try {
     disposers.push(() => perfMetrics.stopReporting());

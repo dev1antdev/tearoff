@@ -21,6 +21,8 @@ const sdkState = vi.hoisted(() => ({
   /** Whether the sim names a player vehicle, and in which slot. */
   playerHasVehicle: true,
   playerVehicleIdx: 0,
+  /** The circuit the sim says it is on, so a spec can change tracks. */
+  trackName: 'Test Track',
   /** The grid a session poll reports, so a spec can choose its names. */
   drivers: [] as {
     id: number;
@@ -63,10 +65,23 @@ const restState = vi.hoisted(() => ({
 }));
 
 /** Shared so the specs can observe how the bridge drives them. */
-const builderUpdate = vi.hoisted(() => vi.fn(() => null));
+const builderUpdate = vi.hoisted(() => vi.fn((): unknown => null));
 const lapDistanceSpies = vi.hoisted(() => ({
   create: vi.fn(() => ({ marker: 'lap-distance-state' })),
   reset: vi.fn(),
+}));
+/** Whether the frame mapping should throw, and for how many frames. */
+const mapTelemetryState = vi.hoisted(() => ({ failNext: 0 }));
+/** The track map's disk and TinyPedal paths, held so a spec can delay them. */
+const trackMapSpies = vi.hoisted(() => ({
+  load: vi.fn((): unknown => null),
+  save: vi.fn(async (): Promise<void> => undefined),
+}));
+/** The penalty feed, held so a spec can see it stop with the bridge. */
+const liveStandingsSpies = vi.hoisted(() => ({
+  setActive: vi.fn(),
+  state: vi.fn(() => ({ revision: -1, entries: undefined })),
+  stop: vi.fn(),
 }));
 
 const rawFrame = (blockSlot?: unknown) => {
@@ -85,7 +100,7 @@ const rawFrame = (blockSlot?: unknown) => {
           ? sdkState.playerVehicleIdx
           : -1,
     gameVersion: 1,
-    trackName: 'Test Track',
+    trackName: sdkState.trackName,
     session: 1,
     gamePhase: 5,
     numVehicles: 2,
@@ -161,7 +176,7 @@ vi.mock('../../storage/flagTuning', () => ({ getFlagTuning: vi.fn() }));
 
 // Keeps the track-map work off the filesystem.
 vi.mock('../../lmu/trackMap', () => ({
-  loadLmuTrackMap: () => null,
+  loadLmuTrackMap: trackMapSpies.load,
   tinyPedalTrackMapDirectories: () => [],
   LmuTrackMapBuilder: class {
     reset = vi.fn();
@@ -169,15 +184,27 @@ vi.mock('../../lmu/trackMap', () => ({
     update = builderUpdate;
   },
   LmuTrackMapStorage: class {
-    save = vi.fn();
+    save = trackMapSpies.save;
   },
 }));
 
 // Mapping is covered by its own specs; here it only has to not be the thing
-// that throws.
+// that throws, unless a spec says it should.
 vi.mock('../../lmu/mapTelemetry', () => ({
-  mapLmuTelemetry: () => ({}),
+  mapLmuTelemetry: () => {
+    if (mapTelemetryState.failNext > 0) {
+      mapTelemetryState.failNext -= 1;
+      throw new Error('frame mapping failed');
+    }
+    return {};
+  },
   mapLmuCarLeftRight: () => 0,
+}));
+
+// The penalty feed opens a socket of its own; here only that the bridge lets
+// go of it matters.
+vi.mock('../../lmu/liveStandings/client', () => ({
+  createLmuLiveStandings: () => liveStandingsSpies,
 }));
 
 // The estimator has its own specs; here only the bridge's use of it matters --
@@ -969,5 +996,210 @@ describe('publishLmuSDKEvents and race plans', () => {
     expect(
       vi.mocked(createDefaultProcessorHost).mock.calls[0][0]
     ).not.toHaveProperty('racePlan');
+  });
+});
+
+/**
+ * The runtimes that record the session are subscribed to this bridge, and the
+ * loop publishes from inside its own iteration. An exception from any of them,
+ * or from the bridge's own mapping, must cost that call or that frame and
+ * nothing else: the loop dying means every LMU overlay stays dead until the
+ * app restarts, and auto-detect never looks at LMU again.
+ */
+describe('publishLmuSDKEvents resilience', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sdkState.running = true;
+    sdkState.readThrows = false;
+    sdkState.trackName = 'Test Track';
+    mapTelemetryState.failNext = 0;
+    trackMapSpies.load.mockImplementation(() => null);
+    trackMapSpies.save.mockImplementation(async () => undefined);
+    builderUpdate.mockImplementation(() => null);
+  });
+
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((settle) => {
+      resolve = settle;
+    });
+    return { promise, resolve };
+  };
+
+  const sessionPublishCount = (overlayManager: OverlayManager) =>
+    vi
+      .mocked(overlayManager.publishMessage)
+      .mock.calls.filter(([channel]) => channel === 'sessionData').length;
+
+  it('keeps delivering to the other subscribers when one throws', async () => {
+    const overlayManager = createOverlayManager();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(overlayManager);
+
+    bridge.onTelemetry(() => {
+      throw new Error('subscriber boom');
+    });
+    const seen: unknown[] = [];
+    bridge.onTelemetry((value) => seen.push(value));
+
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(2));
+
+    expect(logger.error).toHaveBeenCalledWith(
+      '[lmuSdkBridge] Subscriber failed',
+      expect.any(Error)
+    );
+    // The failing subscriber is not the sim going away.
+    expect(runningStatesPublished(overlayManager)).toEqual([true]);
+    bridge.stop();
+  });
+
+  it('keeps delivering telemetry when a session subscriber throws', async () => {
+    const overlayManager = createOverlayManager();
+    const lifecycle = createLifecycle();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(overlayManager, lifecycle);
+
+    bridge.onSessionData(() => {
+      throw new Error('subscriber boom');
+    });
+    const seen: unknown[] = [];
+    bridge.onTelemetry((value) => seen.push(value));
+
+    await vi.waitFor(() => expect(lifecycle._onSession).toHaveBeenCalled());
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(2));
+
+    expect(logger.error).toHaveBeenCalledWith(
+      '[lmuSdkBridge] Subscriber failed',
+      expect.any(Error)
+    );
+    expect(lifecycle._onDisconnect).not.toHaveBeenCalled();
+    bridge.stop();
+  });
+
+  it('skips only the frame it cannot process and says so at most once per interval', async () => {
+    const overlayManager = createOverlayManager();
+    const lifecycle = createLifecycle();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(overlayManager, lifecycle);
+    await vi.waitFor(() => expect(lifecycle._onEnter).toHaveBeenCalled());
+
+    const seen: unknown[] = [];
+    bridge.onTelemetry((value) => seen.push(value));
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    const delivered = seen.length;
+
+    mapTelemetryState.failNext = Number.MAX_SAFE_INTEGER;
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringMatching(/Frame processing failed/),
+        expect.any(Error)
+      )
+    );
+    // Long enough for many failing frames to have been passed over.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    mapTelemetryState.failNext = 0;
+
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(delivered));
+
+    expect(
+      vi
+        .mocked(logger.error)
+        .mock.calls.filter(([message]) =>
+          String(message).includes('Frame processing failed')
+        )
+    ).toHaveLength(1);
+    expect(logger.error).not.toHaveBeenCalledWith(
+      '[lmuSdkBridge] Telemetry loop failed',
+      expect.anything()
+    );
+    expect(lifecycle._onDisconnect).not.toHaveBeenCalled();
+    expect(runningStatesPublished(overlayManager)).toEqual([true]);
+    bridge.stop();
+  });
+
+  it('publishes a session built in an iteration that failed', async () => {
+    const lifecycle = createLifecycle();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(createOverlayManager(), lifecycle);
+    await vi.waitFor(() => expect(lifecycle._onSession).toHaveBeenCalled());
+    const published = vi.mocked(lifecycle._onSession).mock.calls.length;
+
+    // The signatures are constant, so without forgetting the one committed
+    // before the failure, the poll would never rebuild this session.
+    mapTelemetryState.failNext = 1;
+
+    await vi.waitFor(
+      () =>
+        expect(
+          vi.mocked(lifecycle._onSession).mock.calls.length
+        ).toBeGreaterThan(published),
+      { timeout: 3000 }
+    );
+    bridge.stop();
+  });
+
+  it('lets go of the penalty feed when it stops', async () => {
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(createOverlayManager());
+    await vi.waitFor(() =>
+      expect(liveStandingsSpies.setActive).toHaveBeenCalledWith(true)
+    );
+
+    bridge.stop();
+
+    expect(liveStandingsSpies.stop).toHaveBeenCalledOnce();
+  });
+
+  it('does not save a map lookup that resolves after it was stopped', async () => {
+    const overlayManager = createOverlayManager();
+    const lifecycle = createLifecycle();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(overlayManager, lifecycle);
+    await vi.waitFor(() => expect(lifecycle._onEnter).toHaveBeenCalled());
+
+    const lookup = deferred<{
+      map: unknown;
+      source: string;
+      filePath?: string;
+    }>();
+    trackMapSpies.load.mockImplementationOnce(() => lookup.promise);
+    sdkState.trackName = 'Other Track';
+    await vi.waitFor(() => expect(trackMapSpies.load).toHaveBeenCalled());
+
+    bridge.stop();
+    const telemetryCalls = vi.mocked(lifecycle._onTelemetry).mock.calls.length;
+    const sessionCalls = vi.mocked(lifecycle._onSession).mock.calls.length;
+    const sessionsPublished = sessionPublishCount(overlayManager);
+
+    lookup.resolve({ map: {}, source: 'tinyPedal', filePath: 'maps/a.svg' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(trackMapSpies.save).not.toHaveBeenCalled();
+    expect(lifecycle._onTelemetry).toHaveBeenCalledTimes(telemetryCalls);
+    expect(lifecycle._onSession).toHaveBeenCalledTimes(sessionCalls);
+    expect(sessionPublishCount(overlayManager)).toBe(sessionsPublished);
+  });
+
+  it('publishes nothing more when it is stopped during a map save', async () => {
+    const overlayManager = createOverlayManager();
+    const lifecycle = createLifecycle();
+    const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
+    const bridge = await publishLmuSDKEvents(overlayManager, lifecycle);
+    await vi.waitFor(() => expect(lifecycle._onEnter).toHaveBeenCalled());
+
+    const save = deferred<undefined>();
+    trackMapSpies.save.mockImplementationOnce(() => save.promise);
+    builderUpdate.mockReturnValueOnce({});
+    await vi.waitFor(() => expect(trackMapSpies.save).toHaveBeenCalled());
+
+    bridge.stop();
+    const sessionCalls = vi.mocked(lifecycle._onSession).mock.calls.length;
+    const sessionsPublished = sessionPublishCount(overlayManager);
+
+    save.resolve(undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(lifecycle._onSession).toHaveBeenCalledTimes(sessionCalls);
+    expect(sessionPublishCount(overlayManager)).toBe(sessionsPublished);
   });
 });

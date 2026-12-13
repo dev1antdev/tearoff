@@ -23,9 +23,21 @@ vi.mock('./setup', () => setup);
 function fakeSim(id: ActiveSimulator, priority: number) {
   const probe = { active: false, starts: 0, stops: 0 };
   let runningStateCallback: ((value: boolean) => void) | undefined;
+  let telemetryCallback: ((value: unknown) => void) | undefined;
+  let sessionCallback: ((value: unknown) => void) | undefined;
   const bridge: IrSdkSourceBridge = {
-    onTelemetry: () => () => undefined,
-    onSessionData: () => () => undefined,
+    onTelemetry: (callback) => {
+      telemetryCallback = callback as (value: unknown) => void;
+      return () => {
+        telemetryCallback = undefined;
+      };
+    },
+    onSessionData: (callback) => {
+      sessionCallback = callback as (value: unknown) => void;
+      return () => {
+        sessionCallback = undefined;
+      };
+    },
     onRunningState: (callback) => {
       runningStateCallback = callback;
       callback(true);
@@ -57,6 +69,8 @@ function fakeSim(id: ActiveSimulator, priority: number) {
     probe,
     bridge,
     emitRunningState: (value: boolean) => runningStateCallback?.(value),
+    emitTelemetry: (value: unknown) => telemetryCallback?.(value),
+    emitSession: (value: unknown) => sessionCallback?.(value),
   };
 }
 
@@ -299,5 +313,91 @@ describe('publishAutoDetectedSdkEvents', () => {
 
     expect(lmu.probe.stops).toBeGreaterThan(stopsWhileWatching);
     expect(iracing.bridge.stop).toHaveBeenCalled();
+  });
+});
+
+/**
+ * The façade is the bridge most installs hand out, so its subscribers have to
+ * be as isolated as the sim bridges' own: one of them throwing must not cost
+ * the others their frame, and must not stop the watchdog that follows the
+ * source actually running.
+ */
+describe('publishAutoDetectedSdkEvents subscriber isolation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it('delivers to the other subscribers when one throws', async () => {
+    const { default: logger } = await import('../../logger');
+    const iracing = fakeSim('iracing', 100);
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() =>
+      expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+        overlayManager,
+        'iracing'
+      )
+    );
+
+    facade.onTelemetry(() => {
+      throw new Error('subscriber boom');
+    });
+    const seen: unknown[] = [];
+    facade.onTelemetry((value) => seen.push(value));
+
+    iracing.emitTelemetry({ value: 1 });
+
+    expect(seen).toEqual([{ value: 1 }]);
+    expect(logger.error).toHaveBeenCalledWith(
+      '[autoDetectSdkBridge] Subscriber failed',
+      expect.any(Error)
+    );
+
+    facade.stop();
+  });
+
+  it('starts watching for another simulator when a running-state subscriber throws', async () => {
+    const iracing = fakeSim('iracing', 100);
+    const lmu = fakeSim('lmu', 90);
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition, lmu.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() =>
+      expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+        overlayManager,
+        'iracing'
+      )
+    );
+
+    facade.onRunningState(() => {
+      throw new Error('subscriber boom');
+    });
+
+    iracing.probe.active = false;
+    lmu.probe.active = true;
+    iracing.emitRunningState(false);
+
+    await vi.waitFor(
+      () =>
+        expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+          overlayManager,
+          'lmu'
+        ),
+      { timeout: 5000 }
+    );
+
+    facade.stop();
   });
 });

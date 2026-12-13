@@ -1,7 +1,7 @@
 import { setupStorageStatusBridge } from './app/bridge/storageStatusBridge';
 import { setupWidgetPreviewBridge } from './app/bridge/widgetPreviewBridge';
 import { setupWindowVisibilityBridge } from './app/bridge/windowVisibilityBridge';
-import { app, autoUpdater, BrowserWindow, ipcMain } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain } from 'electron';
 import path from 'node:path';
 import { setupReleaseNotesBridge } from './app/bridge/releaseNotesBridge';
 import {
@@ -250,7 +250,21 @@ if (app.getName() === 'tearoff') {
 
 // config.json is read once here, before anything else runs: Chromium switches
 // and overlay visibility are decided before `whenReady`, and both are settings.
-loadConfigFileAtStartup();
+//
+// A file that cannot be read after the retries is not a file to start
+// without: the session would begin from the defaults and write them over
+// settings that were only out of reach for a moment. Nothing is changed, and
+// the process ends before any later startup step touches the file.
+if (loadConfigFileAtStartup() === 'unreadable') {
+  log.error('[startup] config.json could not be read; quitting without it');
+  dialog.showErrorBox(
+    'Tearoff cannot read its settings',
+    'Tearoff could not read its settings file (config.json). Another program, such as an antivirus scan, may be holding it.\n\nYour settings have not been changed. Close that program or restart the computer, then start Tearoff again.'
+  );
+  // process.exit, not app.exit: the rest of this module's startup runs on the
+  // way, and it writes settings.
+  process.exit(1);
+}
 
 const overlayManager = new OverlayManager();
 const analytics = new Analytics();
