@@ -3,6 +3,7 @@ import type { IrSdkSourceBridge } from '@irdashies/types';
 import type { OverlayManager } from '../../../overlayManager';
 import type { SessionLifecycle } from '../../../sessionLifecycle';
 import type { ChannelBus } from '../../channelBridge';
+import type { BridgeBuildGuard } from '../buildCancellation';
 
 /**
  * A cheap "is this sim running?" check, used only while auto-detection is
@@ -21,10 +22,18 @@ export interface SimProbe {
   stop(): void;
 }
 
+/**
+ * Builds one simulator's bridge.
+ *
+ * `aborted` is passed by auto-detect: it turns true when the detector is
+ * stopped, and a build that sees it must release what it acquired and throw
+ * `SdkBridgeBuildCancelled` without touching anything shared.
+ */
 export type PublishSimEvents = (
   overlayManager: OverlayManager,
   lifecycle?: SessionLifecycle,
-  channelBus?: ChannelBus
+  channelBus?: ChannelBus,
+  aborted?: BridgeBuildGuard
 ) => Promise<IrSdkSourceBridge>;
 
 /**

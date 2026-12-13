@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveSimulator, IrSdkSourceBridge } from '@irdashies/types';
 import type { OverlayManager } from '../../overlayManager';
-import type { SimDefinition } from './sims/types';
+import type { PublishSimEvents, SimDefinition } from './sims/types';
+import { SdkBridgeBuildCancelled } from './buildCancellation';
 
 vi.mock('../../logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -20,7 +21,11 @@ vi.mock('./setup', () => setup);
  * then publishes only on a change, so without the replay a subscriber would
  * never learn the sim was up.
  */
-function fakeSim(id: ActiveSimulator, priority: number) {
+function fakeSim(
+  id: ActiveSimulator,
+  priority: number,
+  publisher?: PublishSimEvents
+) {
   const probe = { active: false, starts: 0, stops: 0 };
   let runningStateCallback: ((value: boolean) => void) | undefined;
   let telemetryCallback: ((value: unknown) => void) | undefined;
@@ -62,7 +67,7 @@ function fakeSim(id: ActiveSimulator, priority: number) {
         probe.stops += 1;
       },
     }),
-    loadBridge: async () => async () => bridge,
+    loadBridge: async () => publisher ?? (async () => bridge),
   };
   return {
     definition,
@@ -399,5 +404,52 @@ describe('publishAutoDetectedSdkEvents subscriber isolation', () => {
     );
 
     facade.stop();
+  });
+});
+
+describe('publishAutoDetectedSdkEvents while a bridge is being built', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it('attaches and names nothing when it is stopped mid-build', async () => {
+    let release!: () => void;
+    let started = false;
+    let abortedAtEnd: boolean | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const iracing = fakeSim(
+      'iracing',
+      100,
+      async (_overlayManager, _lifecycle, _channelBus, aborted) => {
+        started = true;
+        await gate;
+        abortedAtEnd = aborted?.();
+        if (aborted?.()) throw new SdkBridgeBuildCancelled();
+        return iracing.bridge;
+      }
+    );
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() => expect(started).toBe(true));
+
+    facade.stop();
+    release();
+    await settled();
+
+    expect(abortedAtEnd).toBe(true);
+    expect(setup.setActiveSimulator).not.toHaveBeenCalled();
+    expect(overlayManager.publishMessage).not.toHaveBeenCalledWith(
+      'runningState',
+      true
+    );
   });
 });

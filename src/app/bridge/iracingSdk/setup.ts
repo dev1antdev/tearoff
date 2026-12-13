@@ -21,6 +21,13 @@ import { onDashboardUpdated } from '../../storage/dashboardEvents';
 let isDemoMode = false;
 let currentBridge: IrSdkSourceBridge | undefined;
 /**
+ * Whether the live bridge is the auto-detect façade rather than one pinned to
+ * a simulator. It is not the pinned sim's bridge even when it currently feeds
+ * that sim, so it is never reused for a pinned preference: switching to one
+ * stops it, which also cancels any takeover it has in flight.
+ */
+let currentBridgeIsAutoDetect = false;
+/**
  * The simulator currently feeding telemetry, or undefined while auto-detection
  * is still probing. Published to the renderer so the settings window can name
  * it, and replayed to overlays that open later.
@@ -302,6 +309,7 @@ async function setupBridge(
         isMock,
         simulator,
         activeSimulator,
+        currentBridgeIsAutoDetect,
       })
     ) {
       return;
@@ -311,6 +319,7 @@ async function setupBridge(
       unwatchCurrentConnection();
       currentBridge.stop();
       currentBridge = undefined;
+      currentBridgeIsAutoDetect = false;
     }
 
     logger.info(
@@ -339,6 +348,7 @@ async function setupBridge(
       lifecycle,
       channelBus
     );
+    currentBridgeIsAutoDetect = !isMock && !simulator;
     watchConnection(
       currentBridge,
       !isMock && !isTapeReplay && !isLmuTapeReplay && !isIsolatedSdkReplay
