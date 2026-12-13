@@ -5,7 +5,7 @@ import {
   fuelDisplayValue,
   refuelLevelPercent,
   type FuelDisplayUnit,
-} from '../fuelCalculations';
+} from '@irdashies/domain';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
 
 interface FuelCalculatorWidgetProps {

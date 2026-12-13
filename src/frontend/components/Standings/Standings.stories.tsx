@@ -45,7 +45,7 @@ import { useState, Fragment, useMemo } from 'react';
 import { DriverClassHeader } from './components/DriverClassHeader/DriverClassHeader';
 import { DriverInfoRow } from './components/DriverInfoRow/DriverInfoRow';
 import type { ResolvedDriverTag } from './hooks/useDriverTagMap';
-import { SessionBar } from './components/SessionBar/SessionBar';
+import { SessionBar } from '../shared/SessionBar/SessionBar';
 
 import { TitleBar } from './components/TitleBar/TitleBar';
 import {
@@ -55,7 +55,7 @@ import {
   useHighlightColor,
 } from './hooks';
 import { useDriverIncidents, useSessionLapCount, useBrakeBias } from './hooks';
-import { useCurrentTime } from './hooks/useCurrentTime';
+import { useCurrentTime } from '@irdashies/domain';
 import { useTrackWetness } from './hooks/useTrackWetness';
 import { usePrecipitation } from './hooks/usePrecipitation';
 import { useTrackTemperature } from './hooks/useTrackTemperature';

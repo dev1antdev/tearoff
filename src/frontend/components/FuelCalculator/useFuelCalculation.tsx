@@ -20,7 +20,7 @@ import {
   isFinalLap,
   isCheckeredFlag,
   fuelDisplayUnit,
-} from './fuelCalculations';
+} from '@irdashies/domain';
 import logger from '@irdashies/utils/logger';
 
 /** Enable debug logging (set to true for testing/troubleshooting) */

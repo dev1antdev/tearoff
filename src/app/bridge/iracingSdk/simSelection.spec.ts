@@ -115,6 +115,7 @@ describe('shouldReuseBridge', () => {
     isMock: false,
     simulator: 'iracing' as const,
     activeSimulator: 'iracing' as const,
+    currentBridgeIsAutoDetect: false,
   };
 
   it('keeps the bridge when the rebuild would produce the same one', () => {
@@ -150,7 +151,17 @@ describe('shouldReuseBridge', () => {
         isMock: false,
         simulator: undefined,
         activeSimulator: undefined,
+        currentBridgeIsAutoDetect: false,
       })
+    ).toBe(false);
+  });
+
+  it('rebuilds a pinned preference over a live auto-detect façade', () => {
+    // The façade publishes whatever simulator it last attached, and may be
+    // mid-takeover towards another; it is not the pinned sim's bridge, so a
+    // pinned preference stops it and cancels the takeover.
+    expect(
+      shouldReuseBridge({ ...live, currentBridgeIsAutoDetect: true })
     ).toBe(false);
   });
 

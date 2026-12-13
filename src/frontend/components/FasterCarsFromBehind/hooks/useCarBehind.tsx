@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useDriverRelatives, useDriverStandings } from '@irdashies/domain';
-import { useFasterCarsSettings } from './useFasterCarsSettings';
+import { useFasterCarsSettings } from '@irdashies/domain';
 
 export const useCarBehind = ({
   distanceThreshold,

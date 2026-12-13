@@ -11,6 +11,8 @@ import type { ChannelBus } from '../channelBridge';
 import { getSimDefinitions } from './sims/registry';
 import { selectDetectedSimulator } from './simSelection';
 import type { SimDefinition, SimProbe } from './sims/types';
+import { createSubscriberNotifier } from './subscriberNotifier';
+import { SdkBridgeBuildCancelled } from './buildCancellation';
 
 const RETRY_INTERVAL = 1000;
 
@@ -52,6 +54,11 @@ export async function publishAutoDetectedSdkEvents(
   const sessionCallbacks = new Set<(value: Session) => void>();
   const runningStateCallbacks = new Set<(value: boolean) => void>();
   let lastRunningState: boolean | undefined;
+  // The façade is the bridge most installs actually hand out (the simulator
+  // preference defaults to 'auto'), so a subscriber throwing here must cost
+  // that subscriber's call and nothing else -- the sim's own watchdog
+  // included.
+  const notify = createSubscriberNotifier('autoDetectSdkBridge');
 
   const definitions = getSimDefinitions();
 
@@ -246,14 +253,14 @@ export async function publishAutoDetectedSdkEvents(
     let sawRunning = false;
     const subscriptions = [
       bridge.onTelemetry((value) =>
-        telemetryCallbacks.forEach((callback) => callback(value))
+        telemetryCallbacks.forEach((callback) => notify(callback, value))
       ),
       bridge.onSessionData((value) =>
-        sessionCallbacks.forEach((callback) => callback(value))
+        sessionCallbacks.forEach((callback) => notify(callback, value))
       ),
       bridge.onRunningState((value) => {
         lastRunningState = value;
-        runningStateCallbacks.forEach((callback) => callback(value));
+        runningStateCallbacks.forEach((callback) => notify(callback, value));
         if (value) {
           sawRunning = true;
           // Back on its own, so there is nothing to replace it with.
@@ -286,15 +293,30 @@ export async function publishAutoDetectedSdkEvents(
     // import. Writing the simulator now would name a sim the newer setup has
     // already replaced, and rebuild every overlay for it.
     if (shouldStop) return;
-    setActiveSimulator(overlayManager, simulator);
 
     const publishEvents = await definition.loadBridge();
     if (shouldStop) return;
-    const bridge = await publishEvents(overlayManager, lifecycle, channelBus);
+    let bridge: IrSdkSourceBridge;
+    try {
+      // The guard lets a build that is still running stop before it publishes
+      // anything this stopped detector would then have to undo.
+      bridge = await publishEvents(
+        overlayManager,
+        lifecycle,
+        channelBus,
+        () => shouldStop
+      );
+    } catch (error) {
+      if (error instanceof SdkBridgeBuildCancelled) return;
+      throw error;
+    }
     if (shouldStop) {
       bridge.stop();
       return;
     }
+    // Named only once the bridge exists: a build that never finished must not
+    // leave a simulator name behind that rebuilds every overlay for it.
+    setActiveSimulator(overlayManager, simulator);
     attachBridge(bridge, simulator);
   };
 
@@ -347,7 +369,7 @@ export async function publishAutoDetectedSdkEvents(
     },
     onRunningState: (callback) => {
       runningStateCallbacks.add(callback);
-      if (lastRunningState !== undefined) callback(lastRunningState);
+      if (lastRunningState !== undefined) notify(callback, lastRunningState);
       return () => runningStateCallbacks.delete(callback);
     },
     stop: () => {

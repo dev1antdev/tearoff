@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { ClockUserIcon } from '@phosphor-icons/react';
-import { useCurrentTime } from '../../../../hooks/useCurrentTime';
+import { useCurrentTime } from '@irdashies/domain';
 import { sessionBarItemWrapperClass } from '../../sessionBarItemWrapperClass';
 import type { SessionBarItemProps } from '../../sessionBarItemTypes';
 

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { IconContext } from '@phosphor-icons/react';
 import type { SessionBarConfig } from '@irdashies/types';
 import { OVERLAY_ICONS } from '@irdashies/utils/overlayIcons';
-import { SessionBar } from '../SessionBar/SessionBar';
+import { SessionBar } from '../../../shared/SessionBar/SessionBar';
 
 interface SessionPanelsProps {
   /** The session header bar, when it is shown. */

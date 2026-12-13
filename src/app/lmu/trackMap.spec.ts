@@ -551,3 +551,193 @@ describe('LMU track map', () => {
     expect(await storage.load('Lusail International Circuit')).toBeNull();
   });
 });
+
+/**
+ * A maps file records every circuit the user has driven. It is recovered from
+ * the copy beside it when the file no longer reads, and a file that cannot be
+ * read -- a scanner holding it, say -- is never written over: an empty store
+ * rebuilt from one save would cost every map saved before.
+ */
+describe('LMU track map storage', () => {
+  const map = () =>
+    normalizeLmuTrackMap(
+      [
+        { x: 0, y: 0, distance: 0 },
+        { x: 100, y: 0, distance: 500 },
+        { x: 0, y: 0, distance: 1000 },
+      ],
+      1000
+    );
+
+  const folder = () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'irdashies-lmu-'));
+    temporaryDirectories.push(directory);
+    return path.join(directory, 'maps.json');
+  };
+
+  const store = (file: string, entries: Record<string, unknown>) =>
+    fs.writeFileSync(file, JSON.stringify(entries));
+
+  /** The read of `match` fails with `code` every time. */
+  const lockRead = (match: string, code: string) => {
+    const original = fs.promises.readFile;
+    vi.spyOn(fs.promises, 'readFile').mockImplementation(((
+      filePath: unknown,
+      options?: unknown
+    ) => {
+      if (filePath === match) {
+        return Promise.reject(Object.assign(new Error(code), { code }));
+      }
+      return original(filePath as never, options as never);
+    }) as unknown as typeof fs.promises.readFile);
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads a map from the copy beside a broken file', async () => {
+    const file = folder();
+    fs.writeFileSync(file, '{"Autódromo":');
+    store(`${file}.bak`, { 'Autódromo José Carlos Pace': map() });
+
+    const storage = new LmuTrackMapStorage(file);
+
+    expect(await storage.load('Autódromo José Carlos Pace')).toEqual(map());
+  });
+
+  it('writes on top of the copy beside a broken file, and leaves it alone', async () => {
+    const file = folder();
+    fs.writeFileSync(file, '[]');
+    store(`${file}.bak`, { A: map() });
+
+    const storage = new LmuTrackMapStorage(file);
+    await storage.save('B', map());
+
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      A: map(),
+      B: map(),
+    });
+    expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+      A: map(),
+    });
+  });
+
+  it('keeps its backup when a save cannot replace the file', async () => {
+    const file = folder();
+    fs.writeFileSync(file, '[]');
+    store(`${file}.bak`, { A: map() });
+    const original = fs.promises.rename;
+    let refusals = 1;
+    vi.spyOn(fs.promises, 'rename').mockImplementation(((from, to) => {
+      if (to === file && refusals > 0) {
+        refusals -= 1;
+        return Promise.reject(
+          Object.assign(new Error('refused'), { code: 'EPERM' })
+        );
+      }
+      return original(from, to);
+    }) as typeof fs.promises.rename);
+
+    const storage = new LmuTrackMapStorage(file);
+    await expect(storage.save('B', map())).rejects.toThrow();
+
+    expect(fs.readFileSync(file, 'utf8')).toBe('[]');
+    expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual({
+      A: map(),
+    });
+
+    await storage.save('B', map());
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      A: map(),
+      B: map(),
+    });
+  });
+
+  it.each(['EBUSY', 'EPERM'])(
+    'writes nothing when the file cannot be read (%s)',
+    async (code) => {
+      const file = folder();
+      store(file, { A: map() });
+      lockRead(file, code);
+      const storage = new LmuTrackMapStorage(file);
+
+      await expect(storage.save('B', map())).rejects.toThrow();
+      expect(await storage.load('A')).toBeNull();
+
+      vi.restoreAllMocks();
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ A: map() });
+      await storage.save('B', map());
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+        A: map(),
+        B: map(),
+      });
+    }
+  );
+
+  it('writes nothing when the copy beside a broken file cannot be read', async () => {
+    const file = folder();
+    fs.writeFileSync(file, '{"A":');
+    store(`${file}.bak`, { A: map() });
+    lockRead(`${file}.bak`, 'EBUSY');
+    const storage = new LmuTrackMapStorage(file);
+
+    await expect(storage.save('B', map())).rejects.toThrow();
+    expect(await storage.load('A')).toBeNull();
+
+    vi.restoreAllMocks();
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"A":');
+    await storage.save('B', map());
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      A: map(),
+      B: map(),
+    });
+  });
+
+  it('writes nothing when the file is a folder', async () => {
+    const file = folder();
+    fs.mkdirSync(file);
+    const storage = new LmuTrackMapStorage(file);
+
+    await expect(storage.save('B', map())).rejects.toThrow();
+
+    expect(fs.statSync(file).isDirectory()).toBe(true);
+    expect(
+      fs.readdirSync(path.dirname(file)).filter((name) => name.endsWith('.tmp'))
+    ).toHaveLength(0);
+  });
+
+  it('does not bring back a file that was removed', async () => {
+    const file = folder();
+    store(`${file}.bak`, { A: map() });
+    const storage = new LmuTrackMapStorage(file);
+
+    expect(await storage.load('A')).toBeNull();
+    await storage.save('B', map());
+
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ B: map() });
+  });
+
+  it('starts over when neither copy can be read as maps', async () => {
+    const file = folder();
+    fs.writeFileSync(file, '{"A":');
+    const storage = new LmuTrackMapStorage(file);
+
+    await storage.save('B', map());
+
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ B: map() });
+  });
+
+  it('runs two instances’ saves one after the other', async () => {
+    const file = folder();
+    const first = new LmuTrackMapStorage(file);
+    const second = new LmuTrackMapStorage(file);
+
+    await Promise.all([first.save('A', map()), second.save('B', map())]);
+
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      A: map(),
+      B: map(),
+    });
+  });
+});

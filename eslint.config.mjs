@@ -4,6 +4,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import eslintReact from '@eslint-react/eslint-plugin';
 import storybook from 'eslint-plugin-storybook';
+import noCrossWidgetImports from './eslint-rules/no-cross-widget-imports.mjs';
 
 const eslintReactRecommended = eslintReact.configs['recommended-typescript'];
 const eslintReactErrorRules = Object.fromEntries(
@@ -141,6 +142,17 @@ export default defineConfig([
         },
       ],
     },
+  },
+  // N3/R1.2: a widget folder never imports another widget folder. Widgets
+  // are the folders with a `widget.ts`; shared UI lives in components/shared
+  // and shared logic in frontend/domain. Test and story harnesses compose
+  // widgets by design and are exempt.
+  {
+    files: ['src/frontend/components/**/*.{ts,tsx}'],
+    plugins: {
+      irdashies: { rules: { 'no-cross-widget-imports': noCrossWidgetImports } },
+    },
+    rules: { 'irdashies/no-cross-widget-imports': 'error' },
   },
   // Unhandled promises in the main process: a rejected storage write, bridge
   // call or window load that nobody catches ends as an unhandled rejection

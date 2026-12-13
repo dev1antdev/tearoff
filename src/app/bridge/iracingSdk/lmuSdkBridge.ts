@@ -93,6 +93,11 @@ import {
 } from '../../lmu/trackMap';
 import { app } from 'electron';
 import path from 'node:path';
+import { createSubscriberNotifier } from './subscriberNotifier';
+import {
+  SdkBridgeBuildCancelled,
+  type BridgeBuildGuard,
+} from './buildCancellation';
 
 /**
  * Poll cadence for the LMU shared-memory frame.
@@ -144,6 +149,16 @@ const SLOW_SESSION_MS = 20;
  * message, because the number is the point and it differs every time.
  */
 const SLOW_SESSION_LOG_INTERVAL_MS = 10_000;
+
+/**
+ * How often a frame that could not be processed is reported.
+ *
+ * The loop skips a frame it cannot process and carries on. A failure that
+ * lasts -- a mapping bug on a new build of the sim, say -- would otherwise
+ * write a line 125 times a second, so the line is one per interval and
+ * carries how many frames went unprocessed since the last one.
+ */
+const FRAME_FAILURE_LOG_INTERVAL_MS = 10_000;
 
 /**
  * When a whole loop iteration is worth reporting.
@@ -200,12 +215,15 @@ const perfTelemetryDeliveryEnabled =
 export async function publishLmuSDKEvents(
   overlayManager: OverlayManager,
   lifecycle?: SessionLifecycle,
-  channelBus?: ChannelBus
+  channelBus?: ChannelBus,
+  aborted?: BridgeBuildGuard
 ): Promise<IrSdkSourceBridge> {
   logger.info(
     '[lmuSdkBridge] Loading Le Mans Ultimate shared-memory bridge...'
   );
   const { NativeLmu } = await import('../../lmu/native');
+  // Nothing is acquired yet, so a build stopped here has nothing to release.
+  if (aborted?.()) throw new SdkBridgeBuildCancelled();
   const sdk = new NativeLmu();
   const mapBuilder = new LmuTrackMapBuilder();
   const mapStorage = new LmuTrackMapStorage(
@@ -333,6 +351,20 @@ export async function publishLmuSDKEvents(
         })
       : undefined;
 
+  /**
+   * Stops a build the caller no longer wants, before anything of this bridge
+   * reaches a window: releases only what this build acquired.
+   */
+  const abortBuild = (): never => {
+    processorHost?.dispose();
+    restPoller.stop();
+    liveStandings?.stop();
+    perfMetrics.stopReporting();
+    sdk.stop();
+    throw new SdkBridgeBuildCancelled();
+  };
+  if (aborted?.()) abortBuild();
+
   let shouldStop = false;
   let lastRunningState: boolean | undefined = undefined;
   /** Whether this bridge has entered the shared lifecycle and not left it. */
@@ -442,13 +474,17 @@ export async function publishLmuSDKEvents(
   const telemetryCallbacks = new Set<(value: Telemetry) => void>();
   const sessionCallbacks = new Set<(value: Session) => void>();
   const runningStateCallbacks = new Set<(value: boolean) => void>();
+  // One subscriber throwing is not the sim going away: the runtimes that
+  // record the session are subscribed here, and the loop below publishes from
+  // inside its own iteration, so an exception would otherwise end the loop.
+  const notify = createSubscriberNotifier('lmuSdkBridge');
 
   const publishRunningState = (isSimRunning: boolean) => {
     if (isSimRunning === lastRunningState) return;
     lastRunningState = isSimRunning;
     logger.info('[lmuSdkBridge] Sending running state to window', isSimRunning);
     overlayManager.publishMessage('runningState', isSimRunning);
-    runningStateCallbacks.forEach((callback) => callback(isSimRunning));
+    runningStateCallbacks.forEach((callback) => notify(callback, isSimRunning));
   };
 
   // Held so stop() can let go of it. setupBridge rebuilds this bridge on every
@@ -471,6 +507,7 @@ export async function publishLmuSDKEvents(
   // Try to connect to the shared-memory map immediately so the renderer isn't
   // left on a stale running state while LMU loads.
   sdk.start();
+  if (aborted?.()) abortBuild();
   const initialRunningState = sdk.isRunning();
   lastRunningState = initialRunningState;
   overlayManager.publishMessage('runningState', initialRunningState);
@@ -484,6 +521,11 @@ export async function publishLmuSDKEvents(
     let worstIteration = 0;
     let worstRead = 0;
     let iterations = 0;
+    /** Frames skipped since the last failure line, for the rate limit. */
+    let failedFrames = 0;
+    let lastFrameFailureLog = Number.NEGATIVE_INFINITY;
+    /** Chosen inside the iteration; read by its sleep, on both paths. */
+    let pollInterval = TELEMETRY_POLL_INTERVAL;
 
     while (!shouldStop) {
       const pollStartedAt = performance.now();
@@ -577,499 +619,533 @@ export async function publishLmuSDKEvents(
         continue;
       }
 
-      if (unavailableSince !== null) {
-        logger.info(
-          `[lmuSdkBridge] Telemetry recovered after ${Math.round(performance.now() - unavailableSince)} ms; running state preserved`
-        );
-        unavailableSince = null;
-      }
+      // Everything from here on is the bridge's own work on a frame the sim
+      // published: mapping, the track map, the lifecycle, the processors and
+      // the windows. None of it may end the loop -- one bad frame, or one bug
+      // in a mapping, must cost a frame and nothing else, or the overlays stay
+      // dead until the app is restarted. The native reads above stay outside
+      // it: a read that throws is the shared memory going away, which the
+      // outer catch reports as a disconnect.
+      try {
+        if (unavailableSince !== null) {
+          logger.info(
+            `[lmuSdkBridge] Telemetry recovered after ${Math.round(performance.now() - unavailableSince)} ms; running state preserved`
+          );
+          unavailableSince = null;
+        }
 
-      if (raw.trackName !== activeTrackName) {
-        activeTrackName = raw.trackName;
-        const loadedMap = await loadLmuTrackMap(
-          activeTrackName,
-          mapStorage,
-          tinyPedalTrackMapDirectories()
-        );
-        trackMap = loadedMap?.map ?? null;
-        if (loadedMap?.source === 'tinyPedal') {
-          try {
-            await mapStorage.save(activeTrackName, loadedMap.map);
-            logger.info(
-              `[lmuSdkBridge] Imported track map for ${activeTrackName} from ${loadedMap.filePath}`
-            );
-          } catch (error) {
-            logger.error(
-              '[lmuSdkBridge] Failed to save imported track map',
-              error
-            );
+        if (raw.trackName !== activeTrackName) {
+          activeTrackName = raw.trackName;
+          const loadedMap = await loadLmuTrackMap(
+            activeTrackName,
+            mapStorage,
+            tinyPedalTrackMapDirectories()
+          );
+          // The lookup can take a moment, and the bridge may have been replaced
+          // while it ran: nothing of a stopped bridge goes on to write.
+          if (shouldStop) break;
+          trackMap = loadedMap?.map ?? null;
+          if (loadedMap?.source === 'tinyPedal') {
+            try {
+              await mapStorage.save(activeTrackName, loadedMap.map);
+              logger.info(
+                `[lmuSdkBridge] Imported track map for ${activeTrackName} from ${loadedMap.filePath}`
+              );
+            } catch (error) {
+              logger.error(
+                '[lmuSdkBridge] Failed to save imported track map',
+                error
+              );
+            }
+            if (shouldStop) break;
           }
+          mapBuilder.reset(activeTrackName);
+          mapHalfLogged = false;
+          // A new event, so its grid's flags are asked for afresh.
+          nationalityWatch.reset();
+          // And the entry the user had at the last track is not theirs here.
+          resetLmuOwnEntryState(ownEntryState);
+          resetLmuLapDistanceState(lapDistanceState);
+          resetLmuOpponentLapDistanceState(opponentLapDistanceState);
+          resetLmuEnergyState(energyState);
+          lastSessionSignature = null;
+          logger.info(
+            `[lmuSdkBridge] Track ${activeTrackName}; map ${trackMap ? 'loaded' : 'not found; building it from the cars on track'}`
+          );
         }
-        mapBuilder.reset(activeTrackName);
-        mapHalfLogged = false;
-        // A new event, so its grid's flags are asked for afresh.
-        nationalityWatch.reset();
-        // And the entry the user had at the last track is not theirs here.
-        resetLmuOwnEntryState(ownEntryState);
-        resetLmuLapDistanceState(lapDistanceState);
-        resetLmuOpponentLapDistanceState(opponentLapDistanceState);
-        resetLmuEnergyState(energyState);
-        lastSessionSignature = null;
-        logger.info(
-          `[lmuSdkBridge] Track ${activeTrackName}; map ${trackMap ? 'loaded' : 'not found; building it from the cars on track'}`
-        );
-      }
 
-      if (!wasRunning) {
-        logger.info(
-          `[lmuSdkBridge] LMU is running; version=${raw.gameVersion} session=${raw.session} phase=${raw.gamePhase} vehicles=${raw.numVehicles}/${raw.activeVehicles} player=${raw.playerVehicleIdx} trackLength=${raw.lapDist}`
-        );
-        wasRunning = true;
-        restPoller.setActive(true);
-        liveStandings?.setActive(true);
-        publishRunningState(true);
-        // A running-state listener can stop this bridge as LMU comes up (a
-        // hand-over). Its stop() found nothing to leave yet, so entering the
-        // lifecycle now would leave a stopped bridge in it for good.
-        if (shouldStop) break;
-        isLifecycleEntered = true;
-        lifecycle?._onEnter({ replay: false });
-      }
-
-      const tickTime = performance.now();
-
-      // A REST-sourced session value changing is invisible to
-      // lmuSessionSignature, which only sees shared memory. Forcing the
-      // signature null is the same lever the track map uses above, and without
-      // it a value like timeScale would arrive and never be published.
-      if (restData.revision !== lastRestRevision) {
-        lastRestRevision = restData.revision;
-        lastSessionSignature = null;
-      }
-
-      let session: Session | null = null;
-      // Before either mapper, and before the session poll below rather than
-      // next to the frame build: the session snapshot is mapped first, so
-      // observing after it published SubSessionID 0 on the first snapshot of
-      // every run and a spurious session change on the next one.
-      //
-      // Before either mapper, so both describe the same session. A change
-      // here is what makes every consumer that compares session ids -- race
-      // control, lap history, the reference lap, the replay context -- reset.
-      sessionIdentity.observe({
-        trackName: raw.trackName,
-        session: raw.session,
-        serverName: raw.serverName,
-        currentET: raw.currentET,
-        playerLaps:
-          raw.playerHasVehicle && raw.playerVehicleIdx >= 0
-            ? raw.vehTotalLaps?.[raw.playerVehicleIdx]
-            : undefined,
-        playerSlot:
-          raw.playerHasVehicle && raw.playerVehicleIdx >= 0
-            ? raw.playerVehicleIdx
-            : undefined,
-        sessionStartEvents: raw.sessionStartEvents,
-        sessionEndEvents: raw.sessionEndEvents,
-      });
-      // Where the player is, as the sim says, polled once a second. When it
-      // is known it alone decides in-car and in-session in the frame below;
-      // the freeze watch only paces the loop.
-      const gameState = restData.gameState;
-      if (gameState !== lastGameState) {
-        const wasInSession =
-          lastGameState !== undefined && lmuInSession(lastGameState);
-        const wasInCar = lastGameState !== undefined && lmuInCar(lastGameState);
-        const isInSession = gameState !== undefined && lmuInSession(gameState);
-        const isInCar = gameState !== undefined && lmuInCar(gameState);
-        lastGameState = gameState;
-        logger.info(
-          `[lmuSdkBridge] Game state: ${describeLmuGameState(gameState)}`
-        );
-        // The garage and strategy paths fail in the menus and behind a
-        // loading screen, and three failures a second apart is all a REST
-        // task gets. The session change below hands the retries back, but it
-        // can come while the session is still loading and be spent on the
-        // same screen. So whatever gave up on the way in is asked once more
-        // when the sim says the player is in a session -- from the menus, or
-        // from a spell of GetGameState itself not answering -- and again as
-        // the player gets into the car: nothing says how soon after the
-        // first of those the garage's own paths come up, and by the second
-        // they have.
-        if ((isInSession && !wasInSession) || (isInCar && !wasInCar)) {
-          restPoller.retryGivenUp();
+        if (!wasRunning) {
+          logger.info(
+            `[lmuSdkBridge] LMU is running; version=${raw.gameVersion} session=${raw.session} phase=${raw.gamePhase} vehicles=${raw.numVehicles}/${raw.activeVehicles} player=${raw.playerVehicleIdx} trackLength=${raw.lapDist}`
+          );
+          wasRunning = true;
+          restPoller.setActive(true);
+          liveStandings?.setActive(true);
+          publishRunningState(true);
+          // A running-state listener can stop this bridge as LMU comes up (a
+          // hand-over). Its stop() found nothing to leave yet, so entering the
+          // lifecycle now would leave a stopped bridge in it for good.
+          if (shouldStop) break;
+          isLifecycleEntered = true;
+          lifecycle?._onEnter({ replay: false });
         }
-      }
-      const frozen = dataFreeze.observe(
-        { scoringUpdates: raw.scoringUpdates, currentET: raw.currentET },
-        tickTime
-      );
-      if (dataFreeze.justChanged()) {
-        logger.info(
-          frozen
-            ? '[lmuSdkBridge] Shared memory stopped updating' +
-                (gameState === undefined
-                  ? '; treating the player as out of the car'
-                  : '')
-            : '[lmuSdkBridge] Shared memory updating again'
-        );
-      }
 
-      const sessionChange = sessionIdentity.lastChange();
-      // The frame takes the new id at once; the snapshot has to as well, or
-      // its SubSessionID keeps naming the session before. Its signature sees
-      // neither the epoch nor the server in the stamp, so an online practice
-      // that ends with the clock and grid standing still would never be
-      // rebuilt.
-      if (sessionChange) {
-        lastSessionSignature = null;
-        // A new session can put a different car in the same slot.
-        resetLmuEnergyState(energyState);
-        // And its clock starts from wherever it starts: nothing is held
-        // over from the session before, nor any lap begun in it.
-        resetLmuSessionClockState(sessionClockState);
-        resetLmuLapStartState(lapStartState);
-        // And what REST last said is the old session's too: the refuel
-        // target, the pit estimate, the damage and the capacities describe
-        // the car that was in it. Forgotten and asked for afresh, the tasks
-        // that had given up included -- LMU stays open for hours across
-        // sessions, and nothing else would ever ask those again. A track
-        // change is always a session change, so it needs no call of its own.
-        restPoller.beginSession();
-      }
-      if (sessionChange && sessionChange !== 'stamp') {
-        // 'event' is the sim's own StartSession/EndSession callback. The other
-        // two are inferences from the clock or the lap count, and worth
-        // telling apart in the log when one of them fires instead.
-        // A stamp change is already obvious from the track or session-type
-        // lines around it. These two are not: nothing else in the log would
-        // say why every consumer just reset.
-        logger.info(
-          sessionChange === 'event'
-            ? `[lmuSdkBridge] Session boundary reported by the sim; ` +
-                `id=${sessionIdentity.current()}`
-            : `[lmuSdkBridge] New session detected from the ${sessionChange} ` +
-                `going backwards; id=${sessionIdentity.current()}`
-        );
-      }
+        const tickTime = performance.now();
 
-      if (rawSession) {
-        lastSessionPollTime = tickTime;
-        // Before the frame below is built, which falls back to this slot.
-        // Not held back with the roster: a grid still filling in simply has
-        // no such entry yet, and says so.
-        const ownEntry = observeLmuOwnEntry(ownEntryState, rawSession);
-        const ownEntryLine = describeLmuOwnEntry(
-          ownEntry,
-          rawSession,
-          ownEntryState.rememberedName
-        );
-        // One line per change: the slot, the entry name, how it was found,
-        // and what scoring says of the car and its driver. Through a driver
-        // change these are the facts nothing else records.
-        if (ownEntryLine !== lastOwnEntryLine) {
-          lastOwnEntryLine = ownEntryLine;
-          logger.info(`[lmuSdkBridge] ${ownEntryLine}`);
-        }
-        // The session names the own entry as DriverInfo.DriverCarIdx, and its
-        // signature sees only what shared memory holds: an entry found again
-        // in another slot, or first resolved, would not rebuild it.
-        if (ownEntry.slot !== lastOwnEntrySlot) {
-          lastOwnEntrySlot = ownEntry.slot;
+        // A REST-sourced session value changing is invisible to
+        // lmuSessionSignature, which only sees shared memory. Forcing the
+        // signature null is the same lever the track map uses above, and without
+        // it a value like timeScale would arrive and never be published.
+        if (restData.revision !== lastRestRevision) {
+          lastRestRevision = restData.revision;
           lastSessionSignature = null;
         }
-        // Flags for an online grid: a burst of teams polls a second after a
-        // driver arrives, until every driver on it has one or the burst runs
-        // out. Offline, the watch never calls for one.
-        if (nationalityWatch.observe(rawSession)) {
-          restPoller.burst(LMU_TEAMS_TASK_ID, {
-            delayMs: NATIONALITY_JOIN_DELAY_MS,
-            isComplete: () =>
-              nationalityWatch.complete(restData.session.nationalities),
-          });
+
+        let session: Session | null = null;
+        // Before either mapper, and before the session poll below rather than
+        // next to the frame build: the session snapshot is mapped first, so
+        // observing after it published SubSessionID 0 on the first snapshot of
+        // every run and a spurious session change on the next one.
+        //
+        // Before either mapper, so both describe the same session. A change
+        // here is what makes every consumer that compares session ids -- race
+        // control, lap history, the reference lap, the replay context -- reset.
+        sessionIdentity.observe({
+          trackName: raw.trackName,
+          session: raw.session,
+          serverName: raw.serverName,
+          currentET: raw.currentET,
+          playerLaps:
+            raw.playerHasVehicle && raw.playerVehicleIdx >= 0
+              ? raw.vehTotalLaps?.[raw.playerVehicleIdx]
+              : undefined,
+          playerSlot:
+            raw.playerHasVehicle && raw.playerVehicleIdx >= 0
+              ? raw.playerVehicleIdx
+              : undefined,
+          sessionStartEvents: raw.sessionStartEvents,
+          sessionEndEvents: raw.sessionEndEvents,
+        });
+        // Where the player is, as the sim says, polled once a second. When it
+        // is known it alone decides in-car and in-session in the frame below;
+        // the freeze watch only paces the loop.
+        const gameState = restData.gameState;
+        if (gameState !== lastGameState) {
+          const wasInSession =
+            lastGameState !== undefined && lmuInSession(lastGameState);
+          const wasInCar =
+            lastGameState !== undefined && lmuInCar(lastGameState);
+          const isInSession =
+            gameState !== undefined && lmuInSession(gameState);
+          const isInCar = gameState !== undefined && lmuInCar(gameState);
+          lastGameState = gameState;
+          logger.info(
+            `[lmuSdkBridge] Game state: ${describeLmuGameState(gameState)}`
+          );
+          // The garage and strategy paths fail in the menus and behind a
+          // loading screen, and three failures a second apart is all a REST
+          // task gets. The session change below hands the retries back, but it
+          // can come while the session is still loading and be spent on the
+          // same screen. So whatever gave up on the way in is asked once more
+          // when the sim says the player is in a session -- from the menus, or
+          // from a spell of GetGameState itself not answering -- and again as
+          // the player gets into the car: nothing says how soon after the
+          // first of those the garage's own paths come up, and by the second
+          // they have.
+          if ((isInSession && !wasInSession) || (isInCar && !wasInCar)) {
+            restPoller.retryGivenUp();
+          }
         }
-        const signature = lmuSessionSignature(rawSession);
-        // Only the roster is gated. Anything else that moves -- a position, a
-        // lap time, the weather -- rebuilds at once as it always did, because
-        // those arrive steadily rather than in bursts.
-        const rosterSignature = lmuRosterSignature(rawSession);
-        // The grid the penalty feed is keyed to. Driver name is the only field
-        // the websocket and shared memory share, so the join needs the names,
-        // and only the session snapshot carries them -- which is why this sits
-        // here rather than beside the frame build below.
-        if (rosterSignature !== lastPenaltyRosterSignature) {
-          lastPenaltyRosterSignature = rosterSignature;
-          penaltyRoster = rawSession.drivers.map((driver) => ({
-            id: driver.id,
-            name: driver.name,
-          }));
-          // Forces the rebuild below even if the feed has sent nothing since:
-          // a driver who joined needs their code looked up once.
-          lastPenaltyRevision = -1;
-        }
-        const waitingForRoster = rosterGate.shouldWait(
-          rosterSignature,
+        const frozen = dataFreeze.observe(
+          { scoringUpdates: raw.scoringUpdates, currentET: raw.currentET },
           tickTime
         );
-        if (signature !== lastSessionSignature && !waitingForRoster) {
-          lastSessionSignature = signature;
-          // Its own span: a rebuild is the expensive half of a driver
-          // joining, and processTelemetry brackets the whole iteration, so
-          // without this the cost is mixed in with everything else the loop
-          // does and cannot be shown to have changed.
-          perfMetrics.markStart('mapSession');
-          const mapStartedAt = performance.now();
-          session = mapLmuSession(
+        if (dataFreeze.justChanged()) {
+          logger.info(
+            frozen
+              ? '[lmuSdkBridge] Shared memory stopped updating' +
+                  (gameState === undefined
+                    ? '; treating the player as out of the car'
+                    : '')
+              : '[lmuSdkBridge] Shared memory updating again'
+          );
+        }
+
+        const sessionChange = sessionIdentity.lastChange();
+        // The frame takes the new id at once; the snapshot has to as well, or
+        // its SubSessionID keeps naming the session before. Its signature sees
+        // neither the epoch nor the server in the stamp, so an online practice
+        // that ends with the clock and grid standing still would never be
+        // rebuilt.
+        if (sessionChange) {
+          lastSessionSignature = null;
+          // A new session can put a different car in the same slot.
+          resetLmuEnergyState(energyState);
+          // And its clock starts from wherever it starts: nothing is held
+          // over from the session before, nor any lap begun in it.
+          resetLmuSessionClockState(sessionClockState);
+          resetLmuLapStartState(lapStartState);
+          // And what REST last said is the old session's too: the refuel
+          // target, the pit estimate, the damage and the capacities describe
+          // the car that was in it. Forgotten and asked for afresh, the tasks
+          // that had given up included -- LMU stays open for hours across
+          // sessions, and nothing else would ever ask those again. A track
+          // change is always a session change, so it needs no call of its own.
+          restPoller.beginSession();
+        }
+        if (sessionChange && sessionChange !== 'stamp') {
+          // 'event' is the sim's own StartSession/EndSession callback. The other
+          // two are inferences from the clock or the lap count, and worth
+          // telling apart in the log when one of them fires instead.
+          // A stamp change is already obvious from the track or session-type
+          // lines around it. These two are not: nothing else in the log would
+          // say why every consumer just reset.
+          logger.info(
+            sessionChange === 'event'
+              ? `[lmuSdkBridge] Session boundary reported by the sim; ` +
+                  `id=${sessionIdentity.current()}`
+              : `[lmuSdkBridge] New session detected from the ${sessionChange} ` +
+                  `going backwards; id=${sessionIdentity.current()}`
+          );
+        }
+
+        if (rawSession) {
+          lastSessionPollTime = tickTime;
+          // Before the frame below is built, which falls back to this slot.
+          // Not held back with the roster: a grid still filling in simply has
+          // no such entry yet, and says so.
+          const ownEntry = observeLmuOwnEntry(ownEntryState, rawSession);
+          const ownEntryLine = describeLmuOwnEntry(
+            ownEntry,
             rawSession,
-            trackMap,
-            restData.session,
-            // No rating source: this build has no driver-rating service, so
-            // LmuRating carries only the country the sim itself reports.
-            undefined,
-            sessionIdentity,
-            // The same slot the frame below is given, so the two name one
-            // car as the user's through a team-mate's stint.
-            ownEntry.slot
+            ownEntryState.rememberedName
           );
-          mapSessionMs = performance.now() - mapStartedAt;
-          perfMetrics.markEnd('mapSession');
-        }
-      }
-
-      const blindSpotDataIssue = !lmuRelativePositionsAvailable(raw)
-        ? 'vehicle world positions or player orientation are unavailable'
-        : raw.lapDist <= 0
-          ? `track length is invalid (${raw.lapDist} m)`
-          : null;
-      if (blindSpotDataIssue !== lastBlindSpotDataIssue) {
-        lastBlindSpotDataIssue = blindSpotDataIssue;
-        if (blindSpotDataIssue) {
-          logger.warn(
-            `[lmuSdkBridge] Blind spot monitor unavailable: ${blindSpotDataIssue}`
+          // One line per change: the slot, the entry name, how it was found,
+          // and what scoring says of the car and its driver. Through a driver
+          // change these are the facts nothing else records.
+          if (ownEntryLine !== lastOwnEntryLine) {
+            lastOwnEntryLine = ownEntryLine;
+            logger.info(`[lmuSdkBridge] ${ownEntryLine}`);
+          }
+          // The session names the own entry as DriverInfo.DriverCarIdx, and its
+          // signature sees only what shared memory holds: an entry found again
+          // in another slot, or first resolved, would not rebuild it.
+          if (ownEntry.slot !== lastOwnEntrySlot) {
+            lastOwnEntrySlot = ownEntry.slot;
+            lastSessionSignature = null;
+          }
+          // Flags for an online grid: a burst of teams polls a second after a
+          // driver arrives, until every driver on it has one or the burst runs
+          // out. Offline, the watch never calls for one.
+          if (nationalityWatch.observe(rawSession)) {
+            restPoller.burst(LMU_TEAMS_TASK_ID, {
+              delayMs: NATIONALITY_JOIN_DELAY_MS,
+              isComplete: () =>
+                nationalityWatch.complete(restData.session.nationalities),
+            });
+          }
+          const signature = lmuSessionSignature(rawSession);
+          // Only the roster is gated. Anything else that moves -- a position, a
+          // lap time, the weather -- rebuilds at once as it always did, because
+          // those arrive steadily rather than in bursts.
+          const rosterSignature = lmuRosterSignature(rawSession);
+          // The grid the penalty feed is keyed to. Driver name is the only field
+          // the websocket and shared memory share, so the join needs the names,
+          // and only the session snapshot carries them -- which is why this sits
+          // here rather than beside the frame build below.
+          if (rosterSignature !== lastPenaltyRosterSignature) {
+            lastPenaltyRosterSignature = rosterSignature;
+            penaltyRoster = rawSession.drivers.map((driver) => ({
+              id: driver.id,
+              name: driver.name,
+            }));
+            // Forces the rebuild below even if the feed has sent nothing since:
+            // a driver who joined needs their code looked up once.
+            lastPenaltyRevision = -1;
+          }
+          const waitingForRoster = rosterGate.shouldWait(
+            rosterSignature,
+            tickTime
           );
-        } else {
-          logger.info('[lmuSdkBridge] Blind spot monitor data available');
+          if (signature !== lastSessionSignature && !waitingForRoster) {
+            lastSessionSignature = signature;
+            // Its own span: a rebuild is the expensive half of a driver
+            // joining, and processTelemetry brackets the whole iteration, so
+            // without this the cost is mixed in with everything else the loop
+            // does and cannot be shown to have changed.
+            perfMetrics.markStart('mapSession');
+            const mapStartedAt = performance.now();
+            session = mapLmuSession(
+              rawSession,
+              trackMap,
+              restData.session,
+              // No rating source: this build has no driver-rating service, so
+              // LmuRating carries only the country the sim itself reports.
+              undefined,
+              sessionIdentity,
+              // The same slot the frame below is given, so the two name one
+              // car as the user's through a team-mate's stint.
+              ownEntry.slot
+            );
+            mapSessionMs = performance.now() - mapStartedAt;
+            perfMetrics.markEnd('mapSession');
+          }
         }
-      }
 
-      // Cheap on every iteration and real work only when something changed:
-      // `state()` ages the feed and reports a revision, and a grid of 60 name
-      // lookups runs on the handful of iterations where that revision moved.
-      const livePenalties = liveStandings?.state();
-      if (livePenalties && livePenalties.revision !== lastPenaltyRevision) {
-        lastPenaltyRevision = livePenalties.revision;
-        penaltyChannels = lmuLivePenaltyChannels(
-          penaltyRoster,
-          livePenalties.entries
+        const blindSpotDataIssue = !lmuRelativePositionsAvailable(raw)
+          ? 'vehicle world positions or player orientation are unavailable'
+          : raw.lapDist <= 0
+            ? `track length is invalid (${raw.lapDist} m)`
+            : null;
+        if (blindSpotDataIssue !== lastBlindSpotDataIssue) {
+          lastBlindSpotDataIssue = blindSpotDataIssue;
+          if (blindSpotDataIssue) {
+            logger.warn(
+              `[lmuSdkBridge] Blind spot monitor unavailable: ${blindSpotDataIssue}`
+            );
+          } else {
+            logger.info('[lmuSdkBridge] Blind spot monitor data available');
+          }
+        }
+
+        // Cheap on every iteration and real work only when something changed:
+        // `state()` ages the feed and reports a revision, and a grid of 60 name
+        // lookups runs on the handful of iterations where that revision moved.
+        const livePenalties = liveStandings?.state();
+        if (livePenalties && livePenalties.revision !== lastPenaltyRevision) {
+          lastPenaltyRevision = livePenalties.revision;
+          penaltyChannels = lmuLivePenaltyChannels(
+            penaltyRoster,
+            livePenalties.entries
+          );
+        }
+
+        // The car the overlays are about, by the rule the frame below applies,
+        // for the log: which slot, whether it came from LMU's focus endpoint
+        // or a fallback, and what that endpoint itself said. Primitives
+        // compared on every frame; a line only when one of them has moved.
+        const ownEntrySlot = lmuOwnEntrySlot(ownEntryState);
+        const restFocus = restData.cells.focusCarIdx?.value[0];
+        const playerSlot =
+          raw.playerHasVehicle && raw.playerVehicleIdx >= 0
+            ? raw.playerVehicleIdx
+            : -1;
+        const watchedSlot = lmuWatchedSlot(restFocus, playerSlot, ownEntrySlot);
+        const watchedSource = lmuWatchedSource(
+          restFocus,
+          playerSlot,
+          ownEntrySlot
         );
-      }
+        if (
+          (watchedSlot !== lastWatchedSlot ||
+            watchedSource !== lastWatchedSource ||
+            restFocus !== lastWatchedFocus) &&
+          tickTime - lastWatchedLog >= WATCHED_CAR_LOG_INTERVAL_MS
+        ) {
+          lastWatchedSlot = watchedSlot;
+          lastWatchedSource = watchedSource;
+          lastWatchedFocus = restFocus;
+          lastWatchedLog = tickTime;
+          logger.info(
+            `[lmuSdkBridge] ${describeLmuWatchedCar(watchedSlot, watchedSource, restFocus)}`
+          );
+        }
 
-      // The car the overlays are about, by the rule the frame below applies,
-      // for the log: which slot, whether it came from LMU's focus endpoint
-      // or a fallback, and what that endpoint itself said. Primitives
-      // compared on every frame; a line only when one of them has moved.
-      const ownEntrySlot = lmuOwnEntrySlot(ownEntryState);
-      const restFocus = restData.cells.focusCarIdx?.value[0];
-      const playerSlot =
-        raw.playerHasVehicle && raw.playerVehicleIdx >= 0
-          ? raw.playerVehicleIdx
-          : -1;
-      const watchedSlot = lmuWatchedSlot(restFocus, playerSlot, ownEntrySlot);
-      const watchedSource = lmuWatchedSource(
-        restFocus,
-        playerSlot,
-        ownEntrySlot
-      );
-      if (
-        (watchedSlot !== lastWatchedSlot ||
-          watchedSource !== lastWatchedSource ||
-          restFocus !== lastWatchedFocus) &&
-        tickTime - lastWatchedLog >= WATCHED_CAR_LOG_INTERVAL_MS
-      ) {
-        lastWatchedSlot = watchedSlot;
-        lastWatchedSource = watchedSource;
-        lastWatchedFocus = restFocus;
-        lastWatchedLog = tickTime;
-        logger.info(
-          `[lmuSdkBridge] ${describeLmuWatchedCar(watchedSlot, watchedSource, restFocus)}`
-        );
-      }
-
-      // What the own entry's telemetry block holds while somebody else
-      // drives the car, for the log: whether the sim sent one, and what is
-      // in it. A line when that changes, and one more a minute on, with the
-      // car out on the circuit. What a team-mate's car carries online is
-      // not known, and these lines are what will say.
-      const blockStatus = lmuOwnEntryBlockStatus(raw, blockSlot);
-      if (
-        blockStatus !== lastBlockStatus &&
-        tickTime - lastBlockLog >= WATCHED_CAR_LOG_INTERVAL_MS
-      ) {
-        lastBlockStatus = blockStatus;
-        lastBlockLog = tickTime;
-        blockSampleDueAt =
-          blockSlot === undefined
-            ? Number.POSITIVE_INFINITY
-            : tickTime + OWN_ENTRY_BLOCK_SAMPLE_MS;
-        if (blockSlot !== undefined) {
+        // What the own entry's telemetry block holds while somebody else
+        // drives the car, for the log: whether the sim sent one, and what is
+        // in it. A line when that changes, and one more a minute on, with the
+        // car out on the circuit. What a team-mate's car carries online is
+        // not known, and these lines are what will say.
+        const blockStatus = lmuOwnEntryBlockStatus(raw, blockSlot);
+        if (
+          blockStatus !== lastBlockStatus &&
+          tickTime - lastBlockLog >= WATCHED_CAR_LOG_INTERVAL_MS
+        ) {
+          lastBlockStatus = blockStatus;
+          lastBlockLog = tickTime;
+          blockSampleDueAt =
+            blockSlot === undefined
+              ? Number.POSITIVE_INFINITY
+              : tickTime + OWN_ENTRY_BLOCK_SAMPLE_MS;
+          if (blockSlot !== undefined) {
+            logger.info(
+              `[lmuSdkBridge] ${describeLmuOwnEntryBlock(raw, blockSlot)}`
+            );
+          }
+        } else if (blockSlot !== undefined && tickTime >= blockSampleDueAt) {
+          blockSampleDueAt = Number.POSITIVE_INFINITY;
           logger.info(
             `[lmuSdkBridge] ${describeLmuOwnEntryBlock(raw, blockSlot)}`
           );
         }
-      } else if (blockSlot !== undefined && tickTime >= blockSampleDueAt) {
-        blockSampleDueAt = Number.POSITIVE_INFINITY;
-        logger.info(
-          `[lmuSdkBridge] ${describeLmuOwnEntryBlock(raw, blockSlot)}`
-        );
-      }
 
-      perfMetrics.markStart('lifecycleTelemetry');
-      const telemetry = mapLmuTelemetry(
-        raw,
-        lapDistanceState,
-        opponentLapDistanceState,
-        // The REST cells, which were never passed: the parameter has existed
-        // since the poller was written and the only call site supplied three
-        // arguments, so LmuPitStopTime, LmuRepairTime, LmuRefuelTarget and the
-        // damage channels have been undefined in every build. Wiring it here
-        // activates those too -- which is what they were built for.
-        restData.cells,
-        sessionIdentity,
-        frozen,
-        penaltyChannels,
-        gameState,
-        energyState,
-        sessionClockState,
-        lapStartState,
-        ownEntrySlot
-      );
-      lifecycle?._onTelemetry(telemetry);
-      perfMetrics.markEnd('lifecycleTelemetry');
-
-      // Runs below the frame build because it consumes it: every car's lap
-      // fraction is reconstructed at the poll rate, where raw scoring only
-      // steps at 5 Hz, and the map is sampled by exactly that fraction --
-      // the same one the widgets place cars by, so a car is drawn where the
-      // road under it was sampled. Kept out of the span above so a map save
-      // cannot inflate that metric.
-      //
-      // A map first built on this frame is therefore published on the next
-      // poll carrying a session snapshot -- up to SESSION_POLL_INTERVAL later
-      // -- rather than in this one. A map appears once per track, so the
-      // delay is invisible; the existing signature reset is what forces it.
-      if (!trackMap) {
-        const builtMap = mapBuilder.update(
+        perfMetrics.markStart('lifecycleTelemetry');
+        const telemetry = mapLmuTelemetry(
           raw,
-          telemetry.CarIdxLapDistPct?.value ?? [],
-          (reason) =>
-            logger.info(
-              `[lmuSdkBridge] Track map for ${activeTrackName} rejected (${reason}); building again`
-            )
+          lapDistanceState,
+          opponentLapDistanceState,
+          // The REST cells, which were never passed: the parameter has existed
+          // since the poller was written and the only call site supplied three
+          // arguments, so LmuPitStopTime, LmuRepairTime, LmuRefuelTarget and the
+          // damage channels have been undefined in every build. Wiring it here
+          // activates those too -- which is what they were built for.
+          restData.cells,
+          sessionIdentity,
+          frozen,
+          penaltyChannels,
+          gameState,
+          energyState,
+          sessionClockState,
+          lapStartState,
+          ownEntrySlot
         );
-        if (!mapHalfLogged && mapBuilder.progress() >= 0.5) {
-          mapHalfLogged = true;
-          logger.info(
-            `[lmuSdkBridge] Track map for ${activeTrackName} half built`
+        lifecycle?._onTelemetry(telemetry);
+        perfMetrics.markEnd('lifecycleTelemetry');
+
+        // Runs below the frame build because it consumes it: every car's lap
+        // fraction is reconstructed at the poll rate, where raw scoring only
+        // steps at 5 Hz, and the map is sampled by exactly that fraction --
+        // the same one the widgets place cars by, so a car is drawn where the
+        // road under it was sampled. Kept out of the span above so a map save
+        // cannot inflate that metric.
+        //
+        // A map first built on this frame is therefore published on the next
+        // poll carrying a session snapshot -- up to SESSION_POLL_INTERVAL later
+        // -- rather than in this one. A map appears once per track, so the
+        // delay is invisible; the existing signature reset is what forces it.
+        if (!trackMap) {
+          const builtMap = mapBuilder.update(
+            raw,
+            telemetry.CarIdxLapDistPct?.value ?? [],
+            (reason) =>
+              logger.info(
+                `[lmuSdkBridge] Track map for ${activeTrackName} rejected (${reason}); building again`
+              )
           );
-        }
-        if (builtMap) {
-          try {
-            await mapStorage.save(activeTrackName, builtMap);
-            trackMap = builtMap;
-            lastSessionSignature = null;
+          if (!mapHalfLogged && mapBuilder.progress() >= 0.5) {
+            mapHalfLogged = true;
             logger.info(
-              `[lmuSdkBridge] Built track map for ${activeTrackName}`
+              `[lmuSdkBridge] Track map for ${activeTrackName} half built`
             );
-          } catch (error) {
-            logger.error('[lmuSdkBridge] Failed to save track map', error);
-            // The builder stops once it has produced a map; let it build
-            // again for the next save.
-            mapBuilder.reset(activeTrackName);
-            mapHalfLogged = false;
+          }
+          if (builtMap) {
+            try {
+              await mapStorage.save(activeTrackName, builtMap);
+              trackMap = builtMap;
+              lastSessionSignature = null;
+              logger.info(
+                `[lmuSdkBridge] Built track map for ${activeTrackName}`
+              );
+            } catch (error) {
+              logger.error('[lmuSdkBridge] Failed to save track map', error);
+              // The builder stops once it has produced a map; let it build
+              // again for the next save.
+              mapBuilder.reset(activeTrackName);
+              mapHalfLogged = false;
+            }
+            if (shouldStop) break;
           }
         }
-      }
-      processorHost?.onFrame(telemetry);
+        processorHost?.onFrame(telemetry);
 
-      if (
-        perfTelemetryDeliveryEnabled &&
-        overlayManager.hasTelemetryInspectorSubscribers() &&
-        tickTime - lastInspectorTelemetryPublishTime >=
-          1000 / TELEMETRY_INSPECTOR_RATE_HZ
-      ) {
-        lastInspectorTelemetryPublishTime = tickTime;
-        overlayManager.publishMessage(
-          'telemetryInspector:telemetry',
-          telemetry
-        );
-      }
-      telemetryCallbacks.forEach((callback) => callback(telemetry));
-      perfMetrics.tick(telemetry);
-
-      if (session) {
-        latestSession = session;
-        // The other half: a whole-snapshot structured clone to every visible
-        // overlay window, plus whatever the lifecycle and the processors do
-        // with it. Measured apart from the build because the two are fixed by
-        // different things.
-        perfMetrics.markStart('publishSession');
-        const publishStartedAt = performance.now();
-        lifecycle?._onSession(session);
-        processorHost?.onSession(session);
-        overlayManager.publishMessage('sessionData', session);
-        const publishMs = performance.now() - publishStartedAt;
-        perfMetrics.markEnd('publishSession');
-
-        // Reported without PERF_METRICS, because by the time someone wants
-        // this number the sim has already stuttered and they are reading the
-        // log they have rather than relaunching to collect a better one.
-        const total = mapSessionMs + publishMs;
         if (
-          total >= SLOW_SESSION_MS &&
-          tickTime - lastSlowSessionLog >= SLOW_SESSION_LOG_INTERVAL_MS
+          perfTelemetryDeliveryEnabled &&
+          overlayManager.hasTelemetryInspectorSubscribers() &&
+          tickTime - lastInspectorTelemetryPublishTime >=
+            1000 / TELEMETRY_INSPECTOR_RATE_HZ
         ) {
-          lastSlowSessionLog = tickTime;
-          logger.warn(
-            `[lmuSdkBridge] Slow session update: ${total.toFixed(1)}ms ` +
-              `(build ${mapSessionMs.toFixed(1)}ms, publish ${publishMs.toFixed(1)}ms) ` +
-              `for ${session.DriverInfo?.Drivers?.length ?? 0} drivers`
+          lastInspectorTelemetryPublishTime = tickTime;
+          overlayManager.publishMessage(
+            'telemetryInspector:telemetry',
+            telemetry
           );
         }
-        sessionCallbacks.forEach((callback) => callback(session));
+        telemetryCallbacks.forEach((callback) => notify(callback, telemetry));
+        perfMetrics.tick(telemetry);
+
+        if (session) {
+          latestSession = session;
+          // The other half: a whole-snapshot structured clone to every visible
+          // overlay window, plus whatever the lifecycle and the processors do
+          // with it. Measured apart from the build because the two are fixed by
+          // different things.
+          perfMetrics.markStart('publishSession');
+          const publishStartedAt = performance.now();
+          lifecycle?._onSession(session);
+          processorHost?.onSession(session);
+          overlayManager.publishMessage('sessionData', session);
+          const publishMs = performance.now() - publishStartedAt;
+          perfMetrics.markEnd('publishSession');
+
+          // Reported without PERF_METRICS, because by the time someone wants
+          // this number the sim has already stuttered and they are reading the
+          // log they have rather than relaunching to collect a better one.
+          const total = mapSessionMs + publishMs;
+          if (
+            total >= SLOW_SESSION_MS &&
+            tickTime - lastSlowSessionLog >= SLOW_SESSION_LOG_INTERVAL_MS
+          ) {
+            lastSlowSessionLog = tickTime;
+            logger.warn(
+              `[lmuSdkBridge] Slow session update: ${total.toFixed(1)}ms ` +
+                `(build ${mapSessionMs.toFixed(1)}ms, publish ${publishMs.toFixed(1)}ms) ` +
+                `for ${session.DriverInfo?.Drivers?.length ?? 0} drivers`
+            );
+          }
+          sessionCallbacks.forEach((callback) => notify(callback, session));
+        }
+
+        perfMetrics.markEnd('processTelemetry');
+
+        // The whole iteration, including the shared-memory copy, the per-car
+        // array building and the publish to every window -- the parts no
+        // always-on measurement covered. Worst of the window rather than the
+        // latest, since one overrun in a hundred is what a stutter is.
+        const iterationMs = performance.now() - pollStartedAt;
+        iterations += 1;
+        if (iterationMs > worstIteration) worstIteration = iterationMs;
+        if (readMs > worstRead) worstRead = readMs;
+        if (
+          worstIteration >= SLOW_ITERATION_MS &&
+          pollStartedAt - lastSlowIterationLog >= SLOW_SESSION_LOG_INTERVAL_MS
+        ) {
+          lastSlowIterationLog = pollStartedAt;
+          logger.warn(
+            `[lmuSdkBridge] Slow loop: worst ${worstIteration.toFixed(1)}ms ` +
+              `(read ${worstRead.toFixed(1)}ms) over ${iterations} iterations ` +
+              `for ${raw.numVehicles ?? 0} vehicles`
+          );
+          worstIteration = 0;
+          worstRead = 0;
+          iterations = 0;
+        }
+
+        // Frozen data cannot change, so there is nothing to read at the poll
+        // rate: a 325 KB copy and every processor, 125 times a second, over a
+        // snapshot the sim has stopped writing. Backing off is what TinyPedal
+        // does too, and it is the only part of this that the sim notices.
+        pollInterval = frozen ? FROZEN_POLL_INTERVAL : TELEMETRY_POLL_INTERVAL;
+      } catch (error) {
+        // The frame is dropped and the loop carries on: the running state,
+        // the session identity and everything the processors hold are kept.
+        // The span opened at the top of the iteration would otherwise stay
+        // open, and the session signature may already name a snapshot that
+        // was never published -- forgetting it has the next session poll
+        // rebuild and publish that snapshot.
+        perfMetrics.markEnd('processTelemetry');
+        lastSessionSignature = null;
+        failedFrames += 1;
+        const now = performance.now();
+        if (now - lastFrameFailureLog >= FRAME_FAILURE_LOG_INTERVAL_MS) {
+          logger.error(
+            `[lmuSdkBridge] Frame processing failed (${failedFrames} since the last report); skipping the frame`,
+            error
+          );
+          failedFrames = 0;
+          lastFrameFailureLog = now;
+        }
       }
 
-      perfMetrics.markEnd('processTelemetry');
-
-      // The whole iteration, including the shared-memory copy, the per-car
-      // array building and the publish to every window -- the parts no
-      // always-on measurement covered. Worst of the window rather than the
-      // latest, since one overrun in a hundred is what a stutter is.
-      const iterationMs = performance.now() - pollStartedAt;
-      iterations += 1;
-      if (iterationMs > worstIteration) worstIteration = iterationMs;
-      if (readMs > worstRead) worstRead = readMs;
-      if (
-        worstIteration >= SLOW_ITERATION_MS &&
-        pollStartedAt - lastSlowIterationLog >= SLOW_SESSION_LOG_INTERVAL_MS
-      ) {
-        lastSlowIterationLog = pollStartedAt;
-        logger.warn(
-          `[lmuSdkBridge] Slow loop: worst ${worstIteration.toFixed(1)}ms ` +
-            `(read ${worstRead.toFixed(1)}ms) over ${iterations} iterations ` +
-            `for ${raw.numVehicles ?? 0} vehicles`
-        );
-        worstIteration = 0;
-        worstRead = 0;
-        iterations = 0;
-      }
-
-      // Frozen data cannot change, so there is nothing to read at the poll
-      // rate: a 325 KB copy and every processor, 125 times a second, over a
-      // snapshot the sim has stopped writing. Backing off is what TinyPedal
-      // does too, and it is the only part of this that the sim notices.
-      const pollInterval = frozen
-        ? FROZEN_POLL_INTERVAL
-        : TELEMETRY_POLL_INTERVAL;
       const remainingDelay = Math.max(
         0,
         pollInterval - (performance.now() - pollStartedAt)
@@ -1102,14 +1178,14 @@ export async function publishLmuSDKEvents(
     },
     onSessionData: (callback: (value: Session) => void) => {
       sessionCallbacks.add(callback);
-      if (latestSession) callback(latestSession);
+      if (latestSession) notify(callback, latestSession);
       return () => {
         sessionCallbacks.delete(callback);
       };
     },
     onRunningState: (callback: (value: boolean) => void) => {
       runningStateCallbacks.add(callback);
-      if (lastRunningState !== undefined) callback(lastRunningState);
+      if (lastRunningState !== undefined) notify(callback, lastRunningState);
       return () => {
         runningStateCallbacks.delete(callback);
       };
@@ -1123,6 +1199,10 @@ export async function publishLmuSDKEvents(
       leaveLifecycle();
       unsubscribeOverlayReady?.();
       restPoller.stop();
+      // The penalty feed reconnects for as long as it is active, so a bridge
+      // rebuilt while LMU runs would otherwise leave a socket chasing a
+      // server nobody reads from any more.
+      liveStandings?.stop();
       // Dropped too, so nothing can replay this bridge's last session after it
       // has gone.
       latestSession = null;

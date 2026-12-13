@@ -1,5 +1,5 @@
 import React from 'react';
-import { fuelDisplayValue, type FuelDisplayUnit } from '../fuelCalculations';
+import { fuelDisplayValue, type FuelDisplayUnit } from '@irdashies/domain';
 import type { FuelCalculation, FuelCalculatorSettings } from '../types';
 
 interface FuelCalculatorWidgetProps {

@@ -86,18 +86,25 @@ export function selectDetectedSimulator(
  *   unset, and the mock is not the sim-specific bridge a match would imply.
  * - `simulator` — `auto` on a multi-source build resolves to undefined
  *   pending a probe, and two undefineds are not a match.
+ * - `!currentBridgeIsAutoDetect` — the façade is not the pinned sim's bridge,
+ *   and it may be part-way through a takeover while still publishing the old
+ *   simulator's name. A pinned preference stops it rather than reuse it, which
+ *   also cancels a takeover in flight.
  */
 export function shouldReuseBridge({
   hasLiveBridge,
   isMock,
   simulator,
   activeSimulator,
+  currentBridgeIsAutoDetect,
 }: {
   hasLiveBridge: boolean;
   isMock: boolean;
   simulator: ActiveSimulator | undefined;
   activeSimulator: ActiveSimulator | undefined;
+  currentBridgeIsAutoDetect: boolean;
 }): boolean {
   if (!hasLiveBridge || isMock || !simulator) return false;
+  if (currentBridgeIsAutoDetect) return false;
   return simulator === activeSimulator;
 }

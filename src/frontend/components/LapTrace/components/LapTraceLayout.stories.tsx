@@ -13,7 +13,7 @@ import { useLapTraceStore } from '@irdashies/context';
 import { hydrateLapTrace } from '../../../domain/lapTrace/hydrateLapTrace';
 import { makeSyntheticLapTrace } from '../fixtures/syntheticLap';
 import { LapTracePlot } from '../LapTracePlot';
-import { lapTraceElementSide } from '../layoutTree';
+import { lapTraceElementSide } from '@irdashies/domain';
 import { LapTraceLayout } from './LapTraceLayout';
 import { LastCornerPanel, type LastCornerPanelEntry } from './LastCornerPanel';
 import {

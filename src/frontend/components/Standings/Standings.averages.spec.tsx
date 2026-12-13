@@ -74,7 +74,7 @@ vi.mock('./hooks/useTrackLimitsMax', () => ({
   useTrackLimitsMax: () => undefined,
 }));
 vi.mock('./components/TitleBar/TitleBar', () => ({ TitleBar: () => null }));
-vi.mock('./components/SessionBar/SessionBar', () => ({
+vi.mock('../shared/SessionBar/SessionBar', () => ({
   SessionBar: () => null,
 }));
 

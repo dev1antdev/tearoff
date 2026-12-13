@@ -30,7 +30,7 @@ vi.mock('@irdashies/domain', () => ({
   }),
 }));
 
-vi.mock('../Standings/components/SessionBar/SessionBar', () => ({
+vi.mock('../shared/SessionBar/SessionBar', () => ({
   SessionBar: () => <div data-testid="session-bar" />,
 }));
 

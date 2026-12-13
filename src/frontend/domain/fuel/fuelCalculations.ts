@@ -2,7 +2,7 @@
  * Utility functions for fuel calculations
  */
 
-import type { FuelBudget, FuelLapData } from './types';
+import type { FuelBudget, FuelLapData } from '@irdashies/types';
 
 // ============================================================================
 // Constants - Session Flags (defined once at module level)

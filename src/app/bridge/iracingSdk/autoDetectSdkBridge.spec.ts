@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveSimulator, IrSdkSourceBridge } from '@irdashies/types';
 import type { OverlayManager } from '../../overlayManager';
-import type { SimDefinition } from './sims/types';
+import type { PublishSimEvents, SimDefinition } from './sims/types';
+import { SdkBridgeBuildCancelled } from './buildCancellation';
 
 vi.mock('../../logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -20,12 +21,28 @@ vi.mock('./setup', () => setup);
  * then publishes only on a change, so without the replay a subscriber would
  * never learn the sim was up.
  */
-function fakeSim(id: ActiveSimulator, priority: number) {
+function fakeSim(
+  id: ActiveSimulator,
+  priority: number,
+  publisher?: PublishSimEvents
+) {
   const probe = { active: false, starts: 0, stops: 0 };
   let runningStateCallback: ((value: boolean) => void) | undefined;
+  let telemetryCallback: ((value: unknown) => void) | undefined;
+  let sessionCallback: ((value: unknown) => void) | undefined;
   const bridge: IrSdkSourceBridge = {
-    onTelemetry: () => () => undefined,
-    onSessionData: () => () => undefined,
+    onTelemetry: (callback) => {
+      telemetryCallback = callback as (value: unknown) => void;
+      return () => {
+        telemetryCallback = undefined;
+      };
+    },
+    onSessionData: (callback) => {
+      sessionCallback = callback as (value: unknown) => void;
+      return () => {
+        sessionCallback = undefined;
+      };
+    },
     onRunningState: (callback) => {
       runningStateCallback = callback;
       callback(true);
@@ -50,13 +67,15 @@ function fakeSim(id: ActiveSimulator, priority: number) {
         probe.stops += 1;
       },
     }),
-    loadBridge: async () => async () => bridge,
+    loadBridge: async () => publisher ?? (async () => bridge),
   };
   return {
     definition,
     probe,
     bridge,
     emitRunningState: (value: boolean) => runningStateCallback?.(value),
+    emitTelemetry: (value: unknown) => telemetryCallback?.(value),
+    emitSession: (value: unknown) => sessionCallback?.(value),
   };
 }
 
@@ -299,5 +318,138 @@ describe('publishAutoDetectedSdkEvents', () => {
 
     expect(lmu.probe.stops).toBeGreaterThan(stopsWhileWatching);
     expect(iracing.bridge.stop).toHaveBeenCalled();
+  });
+});
+
+/**
+ * The façade is the bridge most installs hand out, so its subscribers have to
+ * be as isolated as the sim bridges' own: one of them throwing must not cost
+ * the others their frame, and must not stop the watchdog that follows the
+ * source actually running.
+ */
+describe('publishAutoDetectedSdkEvents subscriber isolation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it('delivers to the other subscribers when one throws', async () => {
+    const { default: logger } = await import('../../logger');
+    const iracing = fakeSim('iracing', 100);
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() =>
+      expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+        overlayManager,
+        'iracing'
+      )
+    );
+
+    facade.onTelemetry(() => {
+      throw new Error('subscriber boom');
+    });
+    const seen: unknown[] = [];
+    facade.onTelemetry((value) => seen.push(value));
+
+    iracing.emitTelemetry({ value: 1 });
+
+    expect(seen).toEqual([{ value: 1 }]);
+    expect(logger.error).toHaveBeenCalledWith(
+      '[autoDetectSdkBridge] Subscriber failed',
+      expect.any(Error)
+    );
+
+    facade.stop();
+  });
+
+  it('starts watching for another simulator when a running-state subscriber throws', async () => {
+    const iracing = fakeSim('iracing', 100);
+    const lmu = fakeSim('lmu', 90);
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition, lmu.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() =>
+      expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+        overlayManager,
+        'iracing'
+      )
+    );
+
+    facade.onRunningState(() => {
+      throw new Error('subscriber boom');
+    });
+
+    iracing.probe.active = false;
+    lmu.probe.active = true;
+    iracing.emitRunningState(false);
+
+    await vi.waitFor(
+      () =>
+        expect(setup.setActiveSimulator).toHaveBeenCalledWith(
+          overlayManager,
+          'lmu'
+        ),
+      { timeout: 5000 }
+    );
+
+    facade.stop();
+  });
+});
+
+describe('publishAutoDetectedSdkEvents while a bridge is being built', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it('attaches and names nothing when it is stopped mid-build', async () => {
+    let release!: () => void;
+    let started = false;
+    let abortedAtEnd: boolean | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const iracing = fakeSim(
+      'iracing',
+      100,
+      async (_overlayManager, _lifecycle, _channelBus, aborted) => {
+        started = true;
+        await gate;
+        abortedAtEnd = aborted?.();
+        if (aborted?.()) throw new SdkBridgeBuildCancelled();
+        return iracing.bridge;
+      }
+    );
+    iracing.probe.active = true;
+    vi.doMock('./sims/registry', () => ({
+      getSimDefinitions: () => [iracing.definition],
+    }));
+
+    const { publishAutoDetectedSdkEvents } =
+      await import('./autoDetectSdkBridge');
+    const facade = await publishAutoDetectedSdkEvents(overlayManager);
+    await vi.waitFor(() => expect(started).toBe(true));
+
+    facade.stop();
+    release();
+    await settled();
+
+    expect(abortedAtEnd).toBe(true);
+    expect(setup.setActiveSimulator).not.toHaveBeenCalled();
+    expect(overlayManager.publishMessage).not.toHaveBeenCalledWith(
+      'runningState',
+      true
+    );
   });
 });
