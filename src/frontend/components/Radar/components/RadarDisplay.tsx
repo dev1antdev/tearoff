@@ -20,6 +20,8 @@ import {
   type RadarDrawFollow,
   type RadarStyle,
 } from '../radarDraw';
+import { ALONGSIDE_MAX_LATERAL_M } from '../radarDrawTypes';
+import { RadarCarSmoother } from '../radarSmoothing';
 import { cornerInside, DiveTracker, type DiveHint } from '../radarHints';
 import type { RadarHazard } from '@irdashies/types';
 import { useCanvasTheme } from '@irdashies/domain/widgetPresentation/canvasTheme';
@@ -32,6 +34,8 @@ export interface RadarFrameCar {
   lane: number;
   offTrack: boolean;
   onPitRoad?: boolean;
+  /** The sim's own offset for the car, where it publishes one. */
+  measured?: { ahead: number; left: number } | null;
 }
 
 /** One snapshot's worth of positions; extrapolated until the next arrives. */
@@ -40,6 +44,8 @@ export interface RadarFrame {
   playerSpeed: number;
   trackLength: number;
   cars: readonly RadarFrameCar[];
+  /** Whose car the frame describes: a change resets the smoothing. */
+  focusCarIdx?: number | null;
   /** The car to line up behind while pacing, if any. */
   follow?: { carIdx: number; dist: number; isPaceCar: boolean } | null;
   /** Brake pedal 0..1 while we drive, null when unknown. */
@@ -190,6 +196,7 @@ export const RadarDisplay = memo(
 
       const ringsLayer = new RadarRingsLayer(ratio);
       const cars: RadarDrawCar[] = [];
+      const smoother = new RadarCarSmoother();
       const follow: RadarDrawFollow = { carIdx: null, dist: 0, label: '' };
       const dives = new DiveTracker();
       const diveCars: RadarDrawCar[] = [];
@@ -203,10 +210,15 @@ export const RadarDisplay = memo(
       let roadLane = latest.current.frame.roadLane ?? 0;
       let lastPaint = performance.now();
       let frameMs: number | undefined;
+      let lastFocus = latest.current.frame.focusCarIdx ?? null;
       const drawFrame = () => {
         const started = performance.now();
         const current = latest.current;
         const { frame: snap, style: look } = current;
+        if ((snap.focusCarIdx ?? null) !== lastFocus) {
+          lastFocus = snap.focusCarIdx ?? null;
+          smoother.reset();
+        }
         const elapsed = Math.min(
           Math.max((started - current.at) / 1000, 0),
           current.extrapolationS
@@ -228,18 +240,37 @@ export const RadarDisplay = memo(
             current.appearance.get(car.carIdx) ?? FALLBACK_APPEARANCE;
           const target = cars[index] ?? ({} as RadarDrawCar);
           target.carIdx = car.carIdx;
-          target.dist = car.dist + car.relativeSpeed * elapsed;
           target.relativeSpeed = car.relativeSpeed;
-          target.lateral = -car.lane * laneWidth;
-          target.lane = car.lane;
           target.offTrack = car.offTrack;
           target.fill = looks.fill;
           target.textColor = looks.textColor;
           target.label = looks.label;
           target.length = looks.length;
           target.width = looks.width;
+          const measured = car.measured;
+          if (
+            measured &&
+            Number.isFinite(measured.ahead) &&
+            Number.isFinite(measured.left)
+          ) {
+            // Placed where the sim measured it, and warned about by that same
+            // gap: a car on the other leg of a hairpin is near, not alongside.
+            target.dist = measured.ahead + car.relativeSpeed * elapsed;
+            target.lateral = measured.left;
+            target.lane = -measured.left / laneWidth;
+            target.warnable =
+              Math.abs(measured.left) <= ALONGSIDE_MAX_LATERAL_M;
+            target.measured = true;
+          } else {
+            target.dist = car.dist + car.relativeSpeed * elapsed;
+            target.lateral = -car.lane * laneWidth;
+            target.lane = car.lane;
+            target.warnable = true;
+            target.measured = false;
+          }
           cars[index] = target;
         }
+        const drawn = smoother.update(cars, snap, started / 1000);
         let followTarget: RadarDrawFollow | null = null;
         if (snap.follow) {
           const { carIdx, dist, isPaceCar } = snap.follow;
@@ -278,7 +309,12 @@ export const RadarDisplay = memo(
         if (diveOptions.enabled) {
           diveCars.length = 0;
           for (let index = 0; index < snap.cars.length; index += 1) {
-            if (snap.cars[index].onPitRoad !== true) diveCars.push(cars[index]);
+            if (
+              snap.cars[index].onPitRoad !== true &&
+              cars[index].warnable !== false
+            ) {
+              diveCars.push(cars[index]);
+            }
           }
           diveHints = dives.update(diveCars, {
             time: started / 1000,
@@ -307,7 +343,7 @@ export const RadarDisplay = memo(
             geometry: current.geometry,
             trackLength: snap.trackLength,
             playerPct,
-            cars,
+            cars: drawn,
             follow: followTarget,
             style: look,
             ink: current.ink,

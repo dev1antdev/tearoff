@@ -178,3 +178,67 @@ export const PacingFollowBeyondRange: Story = {
 export const PacingFollowPaceCar: Story = {
   args: { followDist: 25, followPaceCar: true },
 };
+
+const MEASURED_APPEARANCE = new Map(
+  [1, 2, 3, 4].map((carIdx, index) => [
+    carIdx,
+    appearanceFor(
+      ['#f59e0b', '#38bdf8', '#a3e635', '#f472b6'][index],
+      `${carIdx}`
+    ),
+  ])
+);
+
+/**
+ * Le Mans Ultimate: the cars near the player are drawn where the sim measured
+ * them, whatever lane they are in. The fourth car is on another part of the
+ * circuit, twelve metres to the side: drawn, but raising no cue.
+ */
+export const MeasuredOffsets: Story = {
+  render: () => (
+    <RadarDisplay
+      frame={{
+        playerPct: 0.3,
+        playerSpeed: 45,
+        trackLength: 4000,
+        cars: [
+          {
+            carIdx: 1,
+            dist: 0.8,
+            relativeSpeed: 0,
+            lane: 0,
+            offTrack: false,
+            measured: { ahead: 0.8, left: -1.8 },
+          },
+          {
+            carIdx: 2,
+            dist: -1.2,
+            relativeSpeed: 0,
+            lane: 0,
+            offTrack: false,
+            measured: { ahead: -1.2, left: -3.5 },
+          },
+          {
+            carIdx: 3,
+            dist: 2.5,
+            relativeSpeed: 0,
+            lane: 0,
+            offTrack: false,
+            measured: { ahead: 2.5, left: 2.6 },
+          },
+          {
+            carIdx: 4,
+            dist: 0.5,
+            relativeSpeed: 0,
+            lane: 0,
+            offTrack: false,
+            measured: { ahead: 0.5, left: 12 },
+          },
+        ],
+      }}
+      appearance={MEASURED_APPEARANCE}
+      geometry={null}
+      style={STYLE}
+    />
+  ),
+};

@@ -6,6 +6,30 @@ export interface RadarFilterOptions {
   hideInPit: boolean;
 }
 
+/** As much of a radar car as the distance to it needs. */
+export interface RadarDistanceCar {
+  dist: number;
+  measured?: { ahead: number; left: number } | null;
+}
+
+/**
+ * How far the car is on the disc: the measured distance from the focus car
+ * where the sim measured it (LMU, near cars), otherwise the distance along
+ * the track. A car on the other leg of a hairpin is a few metres away and
+ * tens of metres round the lap; either answer alone would be wrong for it.
+ */
+export const displayDistance = (car: RadarDistanceCar): number => {
+  const measured = car.measured;
+  if (
+    measured &&
+    Number.isFinite(measured.ahead) &&
+    Number.isFinite(measured.left)
+  ) {
+    return Math.hypot(measured.ahead, measured.left);
+  }
+  return Math.abs(car.dist);
+};
+
 /**
  * Cars worth drawing: inside the disc (plus a body length so a car slides
  * off the edge instead of vanishing at its centre), and on the same side of
@@ -17,16 +41,14 @@ export const selectRadarCars = (
 ): RadarCar[] =>
   snapshot.cars.filter(
     (car) =>
-      Math.abs(car.dist) <= range + carLength &&
+      displayDistance(car) <= range + carLength &&
       (!hideInPit || car.onPitRoad === snapshot.focusOnPitRoad)
   );
 
 /** Distance to the nearest car in metres, or Infinity when there is none. */
-export const nearestDistance = (
-  cars: readonly Pick<RadarCar, 'dist'>[]
-): number =>
+export const nearestDistance = (cars: readonly RadarDistanceCar[]): number =>
   cars.reduce(
-    (nearest, car) => Math.min(nearest, Math.abs(car.dist)),
+    (nearest, car) => Math.min(nearest, displayDistance(car)),
     Infinity
   );
 

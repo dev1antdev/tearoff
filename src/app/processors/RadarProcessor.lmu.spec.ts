@@ -74,4 +74,23 @@ describe('the radar on a recorded LMU race', () => {
       expect(car.offTrack).toBe(false);
     }
   });
+
+  it("passes on the sim's own offset for the cars it measures", () => {
+    const processor = createProcessor();
+    play(processor);
+
+    const measured = processor
+      .snapshot()
+      .cars.filter((car) => car.laneSource === 'world');
+    expect(measured.length).toBeGreaterThan(0);
+    for (const car of measured) {
+      expect(car.measured).not.toBeNull();
+      expect(Number.isFinite(car.measured?.ahead)).toBe(true);
+      expect(Number.isFinite(car.measured?.left)).toBe(true);
+      // The gate: only the cars close enough for LMU to measure them.
+      expect(
+        Math.hypot(car.measured?.ahead ?? 0, car.measured?.left ?? 0)
+      ).toBeLessThanOrEqual(20 + 1e-6);
+    }
+  });
 });

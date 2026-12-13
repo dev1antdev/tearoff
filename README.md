@@ -1015,6 +1015,8 @@ Shows nearby rivals ahead, behind, and alongside your car. iRacing positions are
 - Nearby traffic display with bumper-to-bumper gaps and grid or pace-line formations
 - Configurable warnings for close rivals, fast-closing cars, and hazards ahead, including slow, crashed, and rejoining cars
 - Warnings stay quiet during formation and full-course cautions
+- Cars move smoothly between updates rather than stepping, are drawn as they arrive and fade as they leave the range, and the warning cues follow the same motion
+- In Le Mans Ultimate the radar is car-oriented like the game's own: up is where your car points, and cars within about twenty metres are drawn at the side and fore/aft offset the simulator measures, so a car alongside shows how close it really is. A car on another part of the circuit that happens to be near is drawn without warning cues
 - Appearance presets, road or oval profiles, colours, distance rings, car numbers, and warning labels
 - Live settings preview and configurable session visibility, including warmup
 

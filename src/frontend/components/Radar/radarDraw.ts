@@ -2,7 +2,7 @@ import { drawRadarRings, RadarRingsLayer, GUIDE_DASH } from './radarDrawRings';
 import { drawPoleSideNotice } from './radarDrawNotice';
 import { overlapOf } from './radarHints';
 import { formatDistance, speedIn } from './radarStyle';
-import { warningLevel } from './radarDrawTypes';
+import { raisesProximityCues, warningLevel } from './radarDrawTypes';
 import type { RadarScene, RadarStyle } from './radarDrawTypes';
 
 import { MIN_TEXT_PX, drawCarBody, pose, projector } from './radarDrawShared';
@@ -272,9 +272,14 @@ export const drawRadar = (
     const carLength = car.length * pixelsPerMetre;
     const carWidth = car.width * pixelsPerMetre;
     projector.project(car.dist, car.lateral, pose);
-    const hazard = hazardOf(scene.hazards, car.carIdx);
+    // A car fading out keeps its body and nothing else; a hazard marker is
+    // not a proximity cue, so a car in trouble is flagged wherever it is,
+    // however far to the side it was measured.
+    const cuesAllowed = raisesProximityCues(car);
+    const hazard =
+      car.leaving === true ? undefined : hazardOf(scene.hazards, car.carIdx);
     if (hazard?.kind === 'crash') pose.angle += CRASH_TILT;
-    ctx.globalAlpha = car.offTrack ? 0.45 : 1;
+    ctx.globalAlpha = (car.offTrack ? 0.45 : 1) * (car.alpha ?? 1);
     drawCarBody(ctx, pose.x, pose.y, pose.angle, carLength, carWidth, car.fill);
     if (showLabels) {
       ctx.fillStyle = car.textColor;
@@ -306,6 +311,9 @@ export const drawRadar = (
         carWidth
       );
     }
+    // A car still fading out, or measured well off to the side (another part
+    // of the track), is drawn but raises no cue.
+    if (!cuesAllowed) continue;
 
     if (style.showOverlap && Math.abs(car.lane) >= 0.5) {
       const overlap = overlapOf(car.dist, car.length, style.carLength);
@@ -483,7 +491,7 @@ export const drawRadar = (
   const followBeyondRange = !!follow && Math.abs(follow.dist) > style.range;
   if (follow && !followBeyondRange) {
     const car = scene.cars.find((c) => c.carIdx === follow.carIdx);
-    if (car) {
+    if (car && car.leaving !== true && car.warnable !== false) {
       projector.project(car.dist, car.lateral, pose);
       drawFollowLine(ctx, centre, pose, length, car.length * pixelsPerMetre);
       drawFollowOutline(

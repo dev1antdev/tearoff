@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { followLineEnds, warningLevel } from './radarDraw';
+import { raisesProximityCues } from './radarDrawTypes';
 
 describe('warningLevel', () => {
   // Two 4.6 m cars: bodies overlap while the centres are within 4.6 m.
@@ -21,6 +22,18 @@ describe('warningLevel', () => {
     // A 5.2 m stock car and a 4.0 m MX-5: overlap ends at 4.6 m.
     expect(warningLevel(4.5, 5.2, 4.0, 7)).toBe('alongside');
     expect(warningLevel(4.7, 5.2, 4.0, 7)).toBe('close');
+  });
+});
+
+describe('raisesProximityCues', () => {
+  it('is on for an ordinary car', () => {
+    expect(raisesProximityCues({})).toBe(true);
+    expect(raisesProximityCues({ warnable: true, leaving: false })).toBe(true);
+  });
+
+  it('is off for a car measured well off to the side, or fading out', () => {
+    expect(raisesProximityCues({ warnable: false })).toBe(false);
+    expect(raisesProximityCues({ leaving: true })).toBe(false);
   });
 });
 

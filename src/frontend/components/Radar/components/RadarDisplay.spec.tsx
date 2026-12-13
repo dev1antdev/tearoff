@@ -231,4 +231,134 @@ describe('Radar painting cadence', () => {
     expect(draw).toHaveBeenCalledTimes(2);
     expect(draw.mock.calls.at(-1)?.[1].playerPct).toBeGreaterThan(0);
   });
+
+  const scene = () => draw.mock.calls.at(-1)?.[1];
+
+  it('draws a measured car at its measured offset, with its cues', () => {
+    render(
+      <RadarDisplay
+        {...props}
+        frame={{
+          playerPct: 0,
+          playerSpeed: 50,
+          trackLength: 5000,
+          cars: [
+            {
+              carIdx: 1,
+              dist: 45,
+              relativeSpeed: 0,
+              lane: 0,
+              offTrack: false,
+              measured: { ahead: 0.5, left: 3 },
+            },
+          ],
+        }}
+      />
+    );
+    // The lane estimate would have put it in our lane; the sim measured it
+    // three metres to the left, which the radar's lane sign calls negative.
+    expect(scene().cars[0].lateral).toBeCloseTo(3);
+    expect(scene().cars[0].lane).toBeLessThan(-0.5);
+    expect(scene().cars[0].warnable).toBe(true);
+  });
+
+  it('draws a measured car far to the side without cues', () => {
+    render(
+      <RadarDisplay
+        {...props}
+        frame={{
+          playerPct: 0,
+          playerSpeed: 50,
+          trackLength: 5000,
+          cars: [
+            {
+              carIdx: 1,
+              dist: 0.5,
+              relativeSpeed: 0,
+              lane: 0,
+              offTrack: false,
+              measured: { ahead: 0.5, left: 16 },
+            },
+          ],
+        }}
+      />
+    );
+    expect(scene().cars[0].lateral).toBeCloseTo(16);
+    expect(scene().cars[0].warnable).toBe(false);
+  });
+
+  it('points a dive warning at the side the sim measured', () => {
+    render(
+      <RadarDisplay
+        {...props}
+        dive={{
+          enabled: true,
+          minClosingKmh: 15,
+          warnSeconds: 1.2,
+          cornerSide: false,
+        }}
+        frame={{
+          playerPct: 0,
+          playerSpeed: 50,
+          trackLength: 5000,
+          cars: [
+            {
+              carIdx: 1,
+              dist: -8,
+              relativeSpeed: 8.3,
+              lane: 0,
+              offTrack: false,
+              measured: { ahead: -8, left: -3 },
+            },
+          ],
+        }}
+      />
+    );
+    expect(scene().dives?.get(1)?.side).toBe(1);
+    expect(scene().dives?.get(1)?.level).toBe('dive');
+  });
+
+  it('keeps demo and preview frames, which carry no measurement, on lanes', () => {
+    render(
+      <RadarDisplay
+        {...props}
+        frame={{
+          playerPct: 0,
+          playerSpeed: 50,
+          trackLength: 5000,
+          cars: [
+            { carIdx: 1, dist: 10, relativeSpeed: 0, lane: 1, offTrack: false },
+          ],
+        }}
+      />
+    );
+    expect(Number.isFinite(scene().cars[0].lateral)).toBe(true);
+    expect(scene().cars[0].lateral).toBeLessThan(0);
+    expect(scene().cars[0].warnable).toBe(true);
+  });
+
+  it('treats a measured offset of exactly zero as measured', () => {
+    render(
+      <RadarDisplay
+        {...props}
+        frame={{
+          playerPct: 0,
+          playerSpeed: 50,
+          trackLength: 5000,
+          cars: [
+            {
+              carIdx: 1,
+              dist: 10,
+              relativeSpeed: 0,
+              lane: 1,
+              offTrack: false,
+              measured: { ahead: 2, left: 0 },
+            },
+          ],
+        }}
+      />
+    );
+    expect(scene().cars[0].lateral).toBe(0);
+    expect(scene().cars[0].dist).toBeCloseTo(2);
+  });
 });

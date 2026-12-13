@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   sessionBarSelectors,
+  useActiveSimulator,
   useDashboard,
   useRadarSelector,
   useSessionBarSelector,
@@ -91,12 +92,18 @@ export const Radar = () => {
   const metric = isDemoMode || displayUnits !== 0;
 
   const trackDrawing = useTrackDrawing(sessionVisible ? trackId : undefined);
+  // Under Le Mans Ultimate the radar is car-oriented like LMU's own: up is
+  // where the nose points and the road is straight, so measured offsets from
+  // the player's car are drawn as published. The track-shaped road is
+  // iRacing's, unchanged.
+  const carOriented = useActiveSimulator() === 'lmu';
   const geometry = useMemo(() => {
+    if (carOriented) return null;
     const path = getTrackPathData(trackId, trackDrawing);
     return path && trackLength > 0
       ? buildTrackGeometry(path, trackLength)
       : null;
-  }, [trackId, trackLength, trackDrawing]);
+  }, [carOriented, trackId, trackLength, trackDrawing]);
 
   const playerFill = colorNumToHex(settings.playerColor) ?? '#ffffff';
   const customFill =
@@ -159,6 +166,7 @@ export const Radar = () => {
         playerSpeed: snapshot.playerSpeed,
         trackLength: snapshot.trackLength,
         cars,
+        focusCarIdx: snapshot.focusCarIdx,
         follow: snapshot.follow,
         focusBrake: snapshot.focusBrake,
         quiet:

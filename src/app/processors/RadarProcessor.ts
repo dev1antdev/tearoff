@@ -34,7 +34,9 @@ import { wrapDelta } from './radarMath';
 /**
  * Metres either side of the focus car that still reach the renderer. The
  * widget's own range setting is applied there; this only bounds the payload,
- * so it sits above the largest range the settings allow.
+ * so it sits above the largest range the settings allow. A car the sim places
+ * by world position is exempt: the measurement gate already bounds those to
+ * about twenty metres, wherever they are along the lap.
  */
 export const RADAR_MAX_RANGE_M = 120;
 
@@ -84,6 +86,32 @@ const numberAt = (
 
 const scalarNumber = (frame: Telemetry, key: string, fallback = -1): number =>
   numberAt(valuesOf(frame, key), 0, fallback);
+
+/**
+ * The sim's own offset for a car from the focus car's heading frame, or null
+ * when it publishes none (iRacing always, LMU beyond its measurement range).
+ * The sim's lateral axis is positive to the right; `RadarCar.measured` and
+ * the projector both take positive as left.
+ */
+const measuredOffset = (
+  available: readonly unknown[],
+  lateral: readonly unknown[],
+  longitudinal: readonly unknown[],
+  carIdx: number
+): RadarCar['measured'] => {
+  const ahead = longitudinal[carIdx];
+  const side = lateral[carIdx];
+  if (
+    available[carIdx] !== true ||
+    typeof ahead !== 'number' ||
+    typeof side !== 'number' ||
+    !Number.isFinite(ahead) ||
+    !Number.isFinite(side)
+  ) {
+    return null;
+  }
+  return { ahead, left: -side };
+};
 
 /** WeekendInfo.TrackLength is a string such as "5.51 km" or "3.42 mi". */
 export const parseTrackLength = (raw: string | undefined): number => {
@@ -262,29 +290,59 @@ export class RadarProcessor implements TelemetryProcessor<RadarSnapshot> {
         };
       }
 
+      // LMU publishes where each car is around the player's car, straight
+      // from 100 Hz world positions, for the cars close enough to matter.
+      // Only meaningful while the player's own car is the focus: the offsets
+      // are measured from it, not from a car the camera is watching.
+      const available = valuesOf(frame, 'LmuCarIdxRelativeAvailable');
+      const relativeLateral = valuesOf(frame, 'LmuCarIdxRelativeLateral');
+      const relativeLongitudinal = valuesOf(
+        frame,
+        'LmuCarIdxRelativeLongitudinal'
+      );
+      const worldFocus =
+        isOnTrack &&
+        focus >= 0 &&
+        focus === scalarNumber(frame, 'PlayerCarIdx') &&
+        available.length > 0;
+
       for (let carIdx = 0; carIdx < pcts.length; carIdx += 1) {
         if (carIdx === focus || this.excluded.has(carIdx)) continue;
         const dist = dists[carIdx];
         const surface = numberAt(surfaces, carIdx);
-        if (!Number.isFinite(dist) || Math.abs(dist) > RADAR_MAX_RANGE_M) {
+        const measured = worldFocus
+          ? measuredOffset(
+              available,
+              relativeLateral,
+              relativeLongitudinal,
+              carIdx
+            )
+          : null;
+        if (
+          !Number.isFinite(dist) ||
+          (Math.abs(dist) > RADAR_MAX_RANGE_M && measured === null)
+        ) {
           continue;
         }
         cars.push({
           carIdx,
           dist,
+          measured,
           relativeSpeed: (this.speeds[carIdx] ?? playerSpeed) - playerSpeed,
           lane: 0,
-          laneSource: 'none',
+          laneSource: measured ? 'world' : 'none',
           onPitRoad: onPitRoad[carIdx] === true,
           offTrack: surface === TrackLocation.OffTrack,
         });
       }
       cars.sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist));
       // Cars across the pit wall are beside the track, not in a lane of it.
+      // Cars the sim places by world position need no lane guessed for them.
       const focusOnPit = onPitRoad[focus] === true;
       const sameSide = this.sameSide;
       sameSide.length = 0;
       for (const car of cars) {
+        if (car.measured !== null) continue;
         if (car.onPitRoad === focusOnPit) sameSide.push(car);
       }
       const spotterSpeaks = this.assignLanes(
@@ -293,7 +351,8 @@ export class RadarProcessor implements TelemetryProcessor<RadarSnapshot> {
         focus,
         isOnTrack,
         sameSide,
-        formation
+        formation,
+        worldFocus
       );
       // Without the spotter nobody says a car is not alongside: cars side by
       // side on a replay or a camera car must not be pulled apart.
@@ -386,14 +445,17 @@ export class RadarProcessor implements TelemetryProcessor<RadarSnapshot> {
     focus: number,
     isOnTrack: boolean,
     cars: RadarCar[],
-    formation: Formation | null
+    formation: Formation | null,
+    suppressSpotter = false
   ): boolean {
     if (focus !== this.laneFocus) {
       this.lanes.reset();
       this.laneFocus = focus;
     }
     const spotter =
-      isOnTrack && focus === scalarNumber(frame, 'PlayerCarIdx')
+      !suppressSpotter &&
+      isOnTrack &&
+      focus === scalarNumber(frame, 'PlayerCarIdx')
         ? scalarNumber(frame, 'CarLeftRight', CarLeftRight.Off)
         : null;
     const lanes = this.lanes.update(time, cars, spotter, formation);
