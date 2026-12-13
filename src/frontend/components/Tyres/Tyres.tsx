@@ -1,18 +1,36 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { LoadBar } from '../shared/LoadBar/LoadBar';
 import { DiscIcon } from '@phosphor-icons/react';
 import {
+  useDashboard,
   useDrivingState,
   useSessionVisibility,
   useTyreStateSnapshot,
   useWatchingOwnCarTelemetry,
+  useWearSnapshot,
   useWheelDynamicsSnapshot,
 } from '@irdashies/context';
 import type {
   TyresConfig,
   TyreWheelState,
+  WearWheelSnapshot,
   WheelDynamicsSnapshot,
 } from '@irdashies/types';
+import {
+  TONE_CLASS as WEAR_TONE_CLASS,
+  NO_READING as WEAR_NO_READING,
+  areLapsFew,
+  formatFigure,
+  formatLaps,
+  formatPerLap,
+  isTreadEstimate,
+  isWearHigh,
+  levelTone,
+} from '@irdashies/domain/wear/wearDisplay';
+import {
+  treadWarningsOf,
+  type TreadWarnings,
+} from '@irdashies/domain/wear/wearWarnings';
 import { Compound } from '../shared/Compound/Compound';
 import { useTyresSettings } from './hooks/useTyresSettings';
 import {
@@ -61,6 +79,15 @@ interface TyreProps {
   pressureDeviation: string;
   /** Empty when tread is not shown. */
   tread: string;
+  /** Tread from the wear forecast; replaces `tread` when set. */
+  wearTread: string;
+  wearTreadClass: string;
+  /** Wear per lap; empty when not shown or the tyre is flat. */
+  wearPerLap: string;
+  wearPerLapClass: string;
+  /** Laps left; empty when not shown, unknown or the tyre is flat. */
+  wearLaps: string;
+  wearLapsClass: string;
   /** Empty when deflection is not shown. */
   deflection: string;
   /** The wheel is off the ground, or all but. */
@@ -93,6 +120,12 @@ const Tyre = memo(
     pressureToneClass,
     pressureDeviation,
     tread,
+    wearTread,
+    wearTreadClass,
+    wearPerLap,
+    wearPerLapClass,
+    wearLaps,
+    wearLapsClass,
     deflection,
     lifted,
     load,
@@ -128,9 +161,25 @@ const Tyre = memo(
           {temperature}
         </span>
       </div>
-      {(tread || deflection) && (
-        <div className="flex items-baseline gap-[0.6em] whitespace-nowrap text-[0.75em] leading-none tabular-nums text-slate-300">
-          {tread && <span>{tread}</span>}
+      {(tread || wearTread || wearPerLap || wearLaps || deflection) && (
+        <div className="flex flex-wrap items-baseline justify-center gap-x-[0.6em] gap-y-[0.15em] whitespace-nowrap text-[0.75em] leading-none tabular-nums text-slate-300">
+          {wearTread ? (
+            <span data-testid="tyre-wear-tread" className={wearTreadClass}>
+              {wearTread}
+            </span>
+          ) : (
+            tread && <span>{tread}</span>
+          )}
+          {wearPerLap && (
+            <span data-testid="tyre-wear-per-lap" className={wearPerLapClass}>
+              {wearPerLap}
+            </span>
+          )}
+          {wearLaps && (
+            <span data-testid="tyre-wear-laps" className={wearLapsClass}>
+              {wearLaps}
+            </span>
+          )}
           {deflection && (
             <span
               data-testid="tyre-deflection"
@@ -198,6 +247,9 @@ interface AxleProps {
   dynamics: WheelDynamicsSnapshot | undefined;
   pressureTarget: number;
   settings: TyresConfig;
+  /** Wear figures per wheel, LF, RF, LR, RR; undefined when unavailable. */
+  wear: readonly WearWheelSnapshot[] | undefined;
+  warnings: TreadWarnings;
 }
 
 const Axle = ({
@@ -207,6 +259,8 @@ const Axle = ({
   dynamics,
   pressureTarget,
   settings,
+  wear,
+  warnings,
 }: AxleProps) => {
   const leftWheel = wheels?.[leftIndex];
   const rightWheel = wheels?.[leftIndex + 1];
@@ -233,6 +287,46 @@ const Axle = ({
     const share = dynamics?.loadShare?.[index];
     const showLoad =
       settings.showLoad && (!dynamics || typeof share === 'number');
+
+    const wearWheel = wear?.[index];
+    const flat = wearWheel?.flat === true;
+    const estimate = isTreadEstimate(wearWheel?.treadRateSource ?? null);
+    // A flat tyre has no forecast: the tread it has left, if any, and nothing
+    // that suggests it will run another lap.
+    const wearTread = !settings.showWearForecast
+      ? ''
+      : flat
+        ? 'FLAT'
+        : typeof wearWheel?.treadPct === 'number'
+          ? `${formatFigure(wearWheel.treadPct, 0)}%`
+          : WEAR_NO_READING;
+    const wearTreadClass = !wearTread
+      ? ''
+      : flat
+        ? WEAR_TONE_CLASS.bad
+        : WEAR_TONE_CLASS[levelTone(wearWheel?.treadPct, warnings.warnPct)];
+    const wearPerLap =
+      settings.showWearForecast && !flat
+        ? formatPerLap(wearWheel?.treadPerLapPct, 2)
+        : '';
+    const wearPerLapClass = !wearPerLap
+      ? ''
+      : estimate
+        ? 'italic text-slate-400'
+        : isWearHigh(wearWheel?.treadPerLapPct, warnings.warnPerLapPct)
+          ? 'text-amber-400'
+          : '';
+    const wearLaps =
+      settings.showWearForecast && !flat
+        ? formatLaps(wearWheel?.treadLapsLeft)
+        : '';
+    const wearLapsClass = !wearLaps
+      ? ''
+      : estimate
+        ? 'italic text-slate-400'
+        : areLapsFew(wearWheel?.treadLapsLeft, warnings.warnLaps)
+          ? 'text-red-400'
+          : '';
 
     return (
       <Tyre
@@ -264,7 +358,17 @@ const Axle = ({
               )
             : ''
         }
-        tread={settings.showWear ? formatTread(wheel?.treadRemaining) : ''}
+        tread={
+          settings.showWear && !settings.showWearForecast
+            ? formatTread(wheel?.treadRemaining)
+            : ''
+        }
+        wearTread={wearTread}
+        wearTreadClass={wearTreadClass}
+        wearPerLap={wearPerLap}
+        wearPerLapClass={wearPerLapClass}
+        wearLaps={wearLaps}
+        wearLapsClass={wearLapsClass}
         deflection={
           settings.showDeflection ? formatDeflection(deflectionMm) : ''
         }
@@ -342,6 +446,7 @@ const Axle = ({
 export const Tyres = () => {
   const settings = useTyresSettings();
   const snapshot = useTyreStateSnapshot();
+  const { currentDashboard } = useDashboard();
   const { isDriving, isWatchingOtherCar } = useDrivingState();
   const isWatchingOwnCarTelemetry = useWatchingOwnCarTelemetry();
   const isSessionVisible = useSessionVisibility(settings.sessionVisibility);
@@ -355,6 +460,13 @@ export const Tyres = () => {
   const wheelDynamics = useWheelDynamicsSnapshot(
     visible && (settings.showLoad || settings.showDeflection)
   );
+  // The forecast figures come from the always-running wear ledger; its
+  // warnings are the Wear widget's, so both colour a tyre the same way.
+  const wearSnapshot = useWearSnapshot(visible && settings.showWearForecast);
+  const warnings = useMemo(
+    () => treadWarningsOf(currentDashboard),
+    [currentDashboard]
+  );
 
   if (!visible) return <></>;
 
@@ -362,6 +474,10 @@ export const Tyres = () => {
     snapshot?.available && !isWatchingOtherCar ? snapshot.wheels : undefined;
   const dynamics =
     wheelDynamics?.available && !isWatchingOtherCar ? wheelDynamics : undefined;
+  const wear =
+    wearSnapshot?.available && !isWatchingOtherCar
+      ? wearSnapshot.wheels
+      : undefined;
 
   return (
     <div
@@ -377,6 +493,8 @@ export const Tyres = () => {
         dynamics={dynamics}
         pressureTarget={settings.pressureTarget.front}
         settings={settings}
+        wear={wear}
+        warnings={warnings}
       />
       <Axle
         title="Rear"
@@ -385,6 +503,8 @@ export const Tyres = () => {
         dynamics={dynamics}
         pressureTarget={settings.pressureTarget.rear}
         settings={settings}
+        wear={wear}
+        warnings={warnings}
       />
     </div>
   );

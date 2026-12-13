@@ -6,12 +6,15 @@ import {
   useSessionVisibility,
   useTyreStateSnapshot,
   useWatchingOwnCarTelemetry,
+  useWearSnapshot,
   useWheelDynamicsSnapshot,
 } from '@irdashies/context';
 import type {
   TyresConfig,
   TyreStateSnapshot,
   TyreWheelState,
+  WearSnapshot,
+  WearWheelSnapshot,
   WheelDynamicsSnapshot,
 } from '@irdashies/types';
 import { Tyres } from './Tyres';
@@ -25,6 +28,7 @@ vi.mock('@irdashies/context', () => ({
   useSessionVisibility: vi.fn(),
   useTyreStateSnapshot: vi.fn(),
   useWatchingOwnCarTelemetry: vi.fn(),
+  useWearSnapshot: vi.fn(),
   useWheelDynamicsSnapshot: vi.fn(),
 }));
 
@@ -73,6 +77,48 @@ const dynamics = (
   sessionNum: 0,
   version: 1,
   ...over,
+});
+
+const wearWheel = (
+  over: Partial<WearWheelSnapshot> = {}
+): WearWheelSnapshot => ({
+  treadPct: 28,
+  treadLapPct: 0.2,
+  treadProjectedPct: 0.4,
+  treadPerLapPct: 0.49,
+  treadRateSource: 'tyre',
+  treadLapsLeft: 4,
+  treadEndOfStintPct: null,
+  compound: -1,
+  flat: false,
+  brakeMm: null,
+  brakeLifePct: null,
+  brakeLapMm: null,
+  brakePerLapMm: null,
+  brakeRateSource: null,
+  brakeLapsLeft: null,
+  brakeFailed: false,
+  ...over,
+});
+
+const wearSnapshot = (
+  wheels: WearWheelSnapshot[] = [
+    wearWheel(),
+    wearWheel(),
+    wearWheel(),
+    wearWheel(),
+  ]
+): WearSnapshot => ({
+  available: true,
+  wheels,
+  paceLapTime: 90,
+  budgetLapsLeft: 20,
+  brakeNewMm: [32, 32],
+  brakeFailureMm: [30, 30],
+  brakeFailureSource: ['class', 'class'],
+  brakeStale: false,
+  sessionNum: 0,
+  version: 1,
 });
 
 const outOfTheCar: TyreStateSnapshot = {
@@ -151,12 +197,14 @@ interface Drawn {
   config?: Partial<TyresConfig>;
   tyreState?: TyreStateSnapshot;
   wheelDynamics?: WheelDynamicsSnapshot;
+  wearState?: WearSnapshot;
 }
 
 const draw = ({
   config = {},
   tyreState = tyres(),
   wheelDynamics = dynamics(),
+  wearState,
 }: Drawn = {}) => {
   vi.mocked(useDashboard).mockReturnValue({
     currentDashboard: {
@@ -165,6 +213,7 @@ const draw = ({
   } as unknown as ReturnType<typeof useDashboard>);
   vi.mocked(useTyreStateSnapshot).mockReturnValue(tyreState);
   vi.mocked(useWheelDynamicsSnapshot).mockReturnValue(wheelDynamics);
+  vi.mocked(useWearSnapshot).mockReturnValue(wearState);
   return render(<Tyres />).container;
 };
 
@@ -653,6 +702,136 @@ describe('Tyres', () => {
 
       expect(screen.getByText('490')).toBeInTheDocument();
       expect(placeholders()).toBe(8);
+    });
+  });
+
+  describe('the wear forecast', () => {
+    const forecast = { showWearForecast: true };
+
+    it('shows nothing until the option is on', () => {
+      const container = draw();
+
+      expect(all(container, 'tyre-wear-tread')).toHaveLength(0);
+      expect(all(container, 'tyre-wear-per-lap')).toHaveLength(0);
+      expect(all(container, 'tyre-wear-laps')).toHaveLength(0);
+      expect(useWearSnapshot).toHaveBeenLastCalledWith(false);
+    });
+
+    it('shows tread, wear per lap and laps left under every tyre', () => {
+      const container = draw({
+        config: forecast,
+        wearState: wearSnapshot(),
+      });
+
+      expect(texts(container, 'tyre-wear-tread')).toEqual([
+        '28%',
+        '28%',
+        '28%',
+        '28%',
+      ]);
+      expect(texts(container, 'tyre-wear-per-lap')).toEqual([
+        '0.49/lap',
+        '0.49/lap',
+        '0.49/lap',
+        '0.49/lap',
+      ]);
+      expect(texts(container, 'tyre-wear-laps')).toEqual([
+        '4 laps',
+        '4 laps',
+        '4 laps',
+        '4 laps',
+      ]);
+      // Tread at the Wear widget's amber warning, laps under its red one.
+      expect(all(container, 'tyre-wear-tread')[0].className).toContain(
+        'text-amber-400'
+      );
+      expect(all(container, 'tyre-wear-laps')[0].className).toContain(
+        'text-red-400'
+      );
+      expect(all(container, 'tyre-wear-per-lap')[0].className).not.toContain(
+        'text-amber-400'
+      );
+    });
+
+    it('draws an estimate grey and italic, without the warning colour', () => {
+      const container = draw({
+        config: forecast,
+        wearState: wearSnapshot([
+          wearWheel({ treadRateSource: 'session', treadLapsLeft: 2 }),
+          wearWheel({ treadRateSource: 'session', treadLapsLeft: 2 }),
+          wearWheel({ treadRateSource: 'session', treadLapsLeft: 2 }),
+          wearWheel({ treadRateSource: 'session', treadLapsLeft: 2 }),
+        ]),
+      });
+
+      expect(all(container, 'tyre-wear-laps')[0].className).toContain('italic');
+      expect(all(container, 'tyre-wear-laps')[0].className).not.toContain(
+        'text-red-400'
+      );
+      expect(all(container, 'tyre-wear-per-lap')[0].className).toContain(
+        'italic'
+      );
+    });
+
+    it('shows a flat tyre as FLAT and forecasts nothing about it', () => {
+      const container = draw({
+        config: forecast,
+        wearState: wearSnapshot([
+          wearWheel({ flat: true, treadPct: 40, treadLapsLeft: 80 }),
+          wearWheel({ flat: true, treadPct: 40, treadLapsLeft: 80 }),
+          wearWheel({ flat: true, treadPct: 40, treadLapsLeft: 80 }),
+          wearWheel({ flat: true, treadPct: 40, treadLapsLeft: 80 }),
+        ]),
+      });
+
+      expect(texts(container, 'tyre-wear-tread')).toEqual([
+        'FLAT',
+        'FLAT',
+        'FLAT',
+        'FLAT',
+      ]);
+      expect(all(container, 'tyre-wear-tread')[0].className).toContain(
+        'text-red-400'
+      );
+      expect(all(container, 'tyre-wear-per-lap')).toHaveLength(0);
+      expect(all(container, 'tyre-wear-laps')).toHaveLength(0);
+      expect(screen.queryByText('80 laps')).toBeNull();
+    });
+
+    it('keeps placeholders when the wear stream has nothing', () => {
+      const container = draw({
+        config: forecast,
+        wearState: {
+          ...wearSnapshot(),
+          available: false,
+          wheels: [],
+        },
+      });
+
+      expect(texts(container, 'tyre-wear-tread')).toEqual([
+        '--',
+        '--',
+        '--',
+        '--',
+      ]);
+      expect(texts(container, 'tyre-wear-per-lap')).toEqual([
+        '--/lap',
+        '--/lap',
+        '--/lap',
+        '--/lap',
+      ]);
+      expect(all(container, 'tyre-wear-laps')).toHaveLength(0);
+    });
+
+    it('never shows the tread twice', () => {
+      const container = draw({
+        config: { showWear: true, showWearForecast: true },
+        wearState: wearSnapshot(),
+      });
+
+      // The plain tread figure (96% of the tyre state) is replaced, not added.
+      expect(screen.queryByText('96%')).toBeNull();
+      expect(texts(container, 'tyre-wear-tread')).toHaveLength(4);
     });
   });
 });

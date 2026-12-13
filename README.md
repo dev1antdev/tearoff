@@ -205,6 +205,7 @@ Shows the state of your tyres and brakes, one axle per block. Le Mans Ultimate o
 - Optional offset under each pressure, showing how far it sits below the highest of the four, averaged over a few seconds
 - Brake temperature per axle, coloured against its own working window
 - Optional tread remaining per tyre and the compound fitted to each axle
+- Optional wear forecast under each tyre: tread left, what a lap costs and the whole laps it has, from the same figures [Tyre & Brake Wear](#tyre--brake-wear) shows. Laps are counted to the End Of Life tread and coloured by the warnings set there, so the two widgets always agree; a rate resting on earlier laps is drawn grey and italic, and a flat tyre reads `FLAT` with no forecast
 - Optional load bar under each tyre: its share of the load on all four wheels, growing outwards from the centre of the car and full at 50%, red when the wheel carries next to nothing. Le Mans Ultimate withholds tyre load, so the share is taken from suspension load and is an estimate: the split between left and right is sound, the split between front and rear is approximate
 - Optional tyre deflection in millimetres, red when the wheel is off the ground
 - Adjustable background opacity, session visibility and an option to show only when on track

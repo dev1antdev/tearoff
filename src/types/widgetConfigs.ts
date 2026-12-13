@@ -1425,6 +1425,12 @@ export interface TyresConfig {
   liftOffThreshold: number;
   showBrakes: boolean;
   showWear: boolean;
+  /**
+   * Under each tyre: tread left, the wear a lap costs and the laps it has,
+   * from the same figures the Tyre & Brake Wear widget shows. The tread
+   * figure replaces `showWear`'s when both are on, so it is never doubled.
+   */
+  showWearForecast: boolean;
   showCompound: boolean;
   sessionVisibility: SessionVisibilitySettings;
   showOnlyWhenOnTrack: boolean;
