@@ -1,4 +1,4 @@
-import { formatFuel, type FuelDisplayUnit } from '../fuelCalculations';
+import { formatFuel, type FuelDisplayUnit } from '@irdashies/domain';
 import { FuelLapData } from '../types';
 import { demoFuelGraph } from '../demoData';
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { GasPumpIcon, LightningIcon } from '@phosphor-icons/react';
 import type { FuelCalculatorSettings, FuelCalculation } from '../types';
-import type { FuelDisplayUnit } from '../fuelCalculations';
+import type { FuelDisplayUnit } from '@irdashies/domain';
 
 interface FuelCalculatorWidgetProps {
   fuelData: FuelCalculation | null;

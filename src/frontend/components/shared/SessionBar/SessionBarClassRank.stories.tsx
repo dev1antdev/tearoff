@@ -2,7 +2,7 @@ import { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentType } from 'react';
 import { SessionBar } from './SessionBar';
 import { DashboardProvider } from '@irdashies/context';
-import { mockDashboardBridge } from '../../../../../../.storybook/mockDashboardBridge';
+import { mockDashboardBridge } from '../../../../../.storybook/mockDashboardBridge';
 import { getWidgetDefaultConfig } from '@irdashies/types';
 import type { SessionBarSnapshot } from '@irdashies/types';
 import {

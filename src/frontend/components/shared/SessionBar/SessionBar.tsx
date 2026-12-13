@@ -17,10 +17,7 @@ interface SessionBarProps {
 // Local-only feature slots (git-excluded src/local/). Empty glob => no-op.
 // The negative pattern keeps co-located *.spec.tsx test files out of the bundle.
 const localSlots = import.meta.glob(
-  [
-    '../../../../../local/slots/*.tsx',
-    '!../../../../../local/slots/*.spec.tsx',
-  ],
+  ['../../../../local/slots/*.tsx', '!../../../../local/slots/*.spec.tsx'],
   { eager: true }
 ) as Record<string, { default: React.ComponentType }>;
 

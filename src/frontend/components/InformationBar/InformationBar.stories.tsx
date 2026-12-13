@@ -1,7 +1,7 @@
 import { Meta, StoryObj } from '@storybook/react-vite';
 import { ComponentProps } from 'react';
 import type { ComponentType } from 'react';
-import { SessionBar } from '../Standings/components/SessionBar/SessionBar';
+import { SessionBar } from '../shared/SessionBar/SessionBar';
 import {
   ChannelSnapshotDecorator,
   TelemetryDecorator,

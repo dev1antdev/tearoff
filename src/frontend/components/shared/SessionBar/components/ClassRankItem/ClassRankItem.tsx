@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { useSessionBarSnapshot } from '@irdashies/context';
-import { RacingHelmetIcon } from '../../../../../shared/RacingHelmetIcon';
+import { RacingHelmetIcon } from '../../../RacingHelmetIcon';
 import { sessionBarItemWrapperClass } from '../../sessionBarItemWrapperClass';
 import type { SessionBarItemProps } from '../../sessionBarItemTypes';
 

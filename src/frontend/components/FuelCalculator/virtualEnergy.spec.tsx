@@ -15,7 +15,7 @@ import {
   fuelDisplayUnit,
   fuelDisplayValue,
   refuelLevelPercent,
-} from './fuelCalculations';
+} from '@irdashies/domain';
 import { useFuelStore } from './FuelStore';
 import type { FuelCalculation } from './types';
 import { useFuelCalculation } from './useFuelCalculation';

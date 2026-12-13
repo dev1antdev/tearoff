@@ -22,7 +22,7 @@ import {
 import type { FuelCalculatorSettings, FuelCalculation } from './types';
 import type { LayoutNode } from '@irdashies/types';
 import { DEFAULT_FUEL_LAYOUT_TREE } from './defaults';
-import { fuelDisplayUnit } from './fuelCalculations';
+import { fuelDisplayUnit } from '@irdashies/domain';
 
 const EMPTY_DATA: FuelCalculation = {
   fuelLevel: 0,

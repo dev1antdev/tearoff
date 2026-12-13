@@ -8,7 +8,7 @@ import type {
   Telemetry,
 } from '@irdashies/types';
 import { SessionBarProcessor } from '../../src/app/processors/SessionBarProcessor';
-import { HumidityItem } from '../../src/frontend/components/Standings/components/SessionBar/components/HumidityItem/HumidityItem';
+import { HumidityItem } from '../../src/frontend/components/shared/SessionBar/components/HumidityItem/HumidityItem';
 import metadata from '../../test-data/telemetry/ai-race-10min.json';
 import { validateReplay, type ReplayProbe } from './validator';
 

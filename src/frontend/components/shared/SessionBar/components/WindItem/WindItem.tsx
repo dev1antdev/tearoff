@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { useSessionBarSnapshot } from '@irdashies/context';
 import { resolveSpeedUnit, speedFromMs } from '@irdashies/utils/units';
-import { WindArrow } from '../../../../../shared/WindArrow';
+import { WindArrow } from '../../../WindArrow';
 import { sessionBarItemWrapperClass } from '../../sessionBarItemWrapperClass';
 import type { SessionBarItemProps } from '../../sessionBarItemTypes';
 

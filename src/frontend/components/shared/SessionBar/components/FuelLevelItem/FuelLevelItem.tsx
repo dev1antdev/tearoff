@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { GasPumpIcon, LightningIcon } from '@phosphor-icons/react';
 import { useSessionBarSnapshot } from '@irdashies/context';
-import { formatFuel } from '../../../../../FuelCalculator/fuelCalculations';
+import { formatFuel } from '@irdashies/domain';
 import { sessionBarItemWrapperClass } from '../../sessionBarItemWrapperClass';
 import type { SessionBarItemProps } from '../../sessionBarItemTypes';
 

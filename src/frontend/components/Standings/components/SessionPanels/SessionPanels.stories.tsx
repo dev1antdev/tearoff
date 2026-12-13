@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { getWidgetDefaultConfig } from '@irdashies/types';
-import SessionBarStories from '../SessionBar/SessionBar.stories';
+import SessionBarStories from '../../../shared/SessionBar/SessionBar.stories';
 import { SessionPanels } from './SessionPanels';
 
 const standings = getWidgetDefaultConfig('standings');

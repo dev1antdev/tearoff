@@ -7,7 +7,7 @@ import {
 import { getWidgetDefaultConfig } from '@irdashies/types';
 import { FasterCarsFromBehind } from './FasterCarsFromBehind';
 import { useCarBehind } from './hooks/useCarBehind';
-import { useFasterCarsSettings } from './hooks/useFasterCarsSettings';
+import { useFasterCarsSettings } from '@irdashies/domain';
 
 vi.mock('@irdashies/context', () => ({
   useDashboard: () => ({ isDemoMode: false }),
@@ -16,7 +16,7 @@ vi.mock('@irdashies/context', () => ({
   useGeneralSettings: vi.fn(),
 }));
 
-vi.mock('./hooks/useFasterCarsSettings');
+vi.mock('@irdashies/domain');
 vi.mock('./hooks/useCarBehind');
 
 const car = {

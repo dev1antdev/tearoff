@@ -45,7 +45,7 @@ Imports flow **downward** in this list. A layer may import from any layer below 
 - **R1.4** Native addon code is closed; no upward imports. Anything the JS layer needs must be exposed through the existing N-API surface.
 - **R1.5** `src/types/` must not import from `src/app/` or `src/frontend/`. It is leaves-only.
 
-**Enforcement:** add `eslint-plugin-boundaries` rules. Until then, reviewers/LLMs grep for cross-layer imports before merging.
+**Enforcement:** N3/R1.2 is enforced by `eslint-rules/no-cross-widget-imports.mjs`, wired into `eslint.config.mjs` for production files under `src/frontend/components/**`. A _widget_ is a folder with a `widget.ts`; `components/shared/` is the home for shared UI and `frontend/domain/` for shared logic. Test and story harnesses (`*.spec.*`, `*.stories.*`) compose widgets by design and are exempt, and the Settings window may keep importing the widget internals it previews. The other layers are still checked by review and by the `no-restricted-imports` blocks in the ESLint config.
 
 ---
 

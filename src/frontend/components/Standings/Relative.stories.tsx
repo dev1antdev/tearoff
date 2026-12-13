@@ -26,7 +26,7 @@ import type { DashboardBridge, RelativeWidgetSettings } from '@irdashies/types';
 import { getWidgetDefaultConfig } from '@irdashies/types';
 import { useState, useMemo } from 'react';
 import { DriverInfoRow } from './components/DriverInfoRow/DriverInfoRow';
-import { SessionBar } from './components/SessionBar/SessionBar';
+import { SessionBar } from '../shared/SessionBar/SessionBar';
 import { TitleBar } from './components/TitleBar/TitleBar';
 import {
   useRelativeSettings,
