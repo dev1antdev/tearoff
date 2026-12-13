@@ -10,8 +10,8 @@ import type { TrackDrawing } from './trackDrawing';
  * - `drawing`: the drawing shipped with the app for the session's track id,
  *   which is how an iRacing track is drawn.
  * - `outline`: the outline the session itself carries, which is how a Le Mans
- *   Ultimate circuit is drawn: bundled for most, otherwise recorded from the
- *   first full lap driven.
+ *   Ultimate circuit is drawn: bundled for most, otherwise built from the cars
+ *   on track.
  * - `noOutline`: a Le Mans Ultimate circuit that has neither yet.
  */
 export type TrackMapSource =

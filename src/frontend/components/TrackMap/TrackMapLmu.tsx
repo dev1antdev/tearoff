@@ -17,7 +17,7 @@ import {
 
 /** Shown in place of the circuit while the session has no outline of it. */
 export const NO_OUTLINE_MESSAGE =
-  'No map of this track yet: it is drawn from your first full lap.';
+  'No map of this track yet: it is drawn from the cars on track, usually within a minute.';
 
 /**
  * The Track Map under Le Mans Ultimate, drawn from the outline the session

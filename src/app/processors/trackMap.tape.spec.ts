@@ -247,36 +247,35 @@ describe.skipIf(!lmuTapeAvailable())(
       }
     });
 
-    describe('against the lap the player drove', () => {
-      /** The recorded lap's samples, the first among them. */
+    describe('against the map built from the cars on track', () => {
+      /** The built map's samples, the first among them. */
       let driven: Point[];
       let bundled: Point[];
 
       beforeAll(() => {
-        const recorded = tape.recorded?.active.trackPathPoints;
+        const recorded = tape.built?.active.trackPathPoints;
         const points = tape.bundled?.active.trackPathPoints;
-        if (!recorded || !points) throw new Error('No lap was recorded');
-        // The map the app records for a circuit with none bundled. It is
-        // made of the second lap, the first the car begins at the line: the
-        // lap from the green flag begins on the grid, 139 m short of it,
-        // and the recorder takes nothing of that one.
+        if (!recorded || !points) throw new Error('No map was built');
+        // The map the app builds for a circuit with none bundled, from where
+        // every car on the tape is: the line's bin holds the cars as they
+        // cross it, and the grid behind the line is never placed.
         driven = recorded;
         bundled = points;
       });
 
-      it('begins at the line, not where the car stood on the grid', () => {
-        // The grid slot is 160 units back down the straight. Recorded as
-        // the lap's first sample it drew a spur from the line to the slot
-        // and put the start and finish mark there.
+      it('begins at the line, not where the cars stood on the grid', () => {
+        // The grid slot is 160 units back down the straight. Sampled there
+        // it would draw a spur from the line to the slot and put the start
+        // and finish mark there.
         const start = driven[0];
         const line = bundled[0];
         expect(Math.hypot(start.x - line.x, start.y - line.y)).toBeLessThan(10);
         expect(locate(bundled, start).off).toBeLessThan(5);
-        const mark = tape.recorded?.startFinish.point;
+        const mark = tape.built?.startFinish.point;
         expect(mark).toMatchObject({ x: start.x, y: start.y });
       });
 
-      it('is the same road: the driven line lies on the bundled outline', () => {
+      it('is the same road: the built line lies on the bundled outline', () => {
         const off = driven.map((point) => locate(bundled, point).off);
 
         // A couple of metres, which is a car's place across the road, and

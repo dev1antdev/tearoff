@@ -555,7 +555,7 @@ Displays a track map with the current position of the cars on track and the trac
 
 **In Le Mans Ultimate:**
 
-- The circuit is drawn from the map that comes with the session, the same one the Minimap uses: bundled for 31 circuits, otherwise drawn from your first full lap. Until then the widget says that it has no map of the track yet
+- The circuit is drawn from the map that comes with the session, the same one the Minimap uses: bundled for 31 circuits, otherwise built from where the cars on track are, usually within the first minute. Until then the widget says that it has no map of the track yet
 - The car marked as yours is your own entry, also while a team-mate drives it, or the car the camera is on
 - A sector under a local yellow flag is painted yellow over the whole width of the road
 - The game times three sectors and does not say where they start, so sector colours, sector marks and the yellow sector appear once you have driven one clean lap of the circuit, from the line and back to it. The starts are kept for the circuit from then on. Until then the map is drawn without them rather than with the sectors in the wrong place
