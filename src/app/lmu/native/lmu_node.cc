@@ -265,6 +265,13 @@ void LmuSdkNode::FillVehicleArrays(Napi::Object &out) const
   auto posZ = Napi::Float64Array::New(env, cap);
   auto oriX = Napi::Float64Array::New(env, cap);
   auto oriZ = Napi::Float64Array::New(env, cap);
+  // Where the car sits across the road, from scoring: metres from the
+  // (approximate) centre path, and the track edge on the car's own side from
+  // that same path. A car is beyond the edge when |pathLateral| exceeds
+  // trackEdge; both are 0 for a slot scoring has not described, which a
+  // reader treats as "unknown" rather than "on the centreline".
+  auto pathLateral = Napi::Float64Array::New(env, cap);
+  auto trackEdge = Napi::Float64Array::New(env, cap);
   // From the 100 Hz telemetry block, unlike everything above it, which comes
   // from 5 Hz scoring. These are what let a consumer integrate an opponent's
   // lap position between scoring updates the way the player's already is.
@@ -350,6 +357,8 @@ void LmuSdkNode::FillVehicleArrays(Napi::Object &out) const
     lastSector2[id] = v.mLastSector2;
     curSector1[id] = v.mCurSector1;
     curSector2[id] = v.mCurSector2;
+    pathLateral[id] = v.mPathLateral;
+    trackEdge[id] = v.mTrackEdge;
     const auto *telemetryVehicle = GetVehicleTelemetryById(id);
     if (telemetryVehicle != NULL)
     {
@@ -412,6 +421,8 @@ void LmuSdkNode::FillVehicleArrays(Napi::Object &out) const
   out.Set("vehPosZ", posZ);
   out.Set("vehOriX", oriX);
   out.Set("vehOriZ", oriZ);
+  out.Set("vehPathLateral", pathLateral);
+  out.Set("vehTrackEdge", trackEdge);
   out.Set("vehSpeed", vehSpeed);
   out.Set("vehLapNumber", lapNumber);
   out.Set("vehElapsedTime", elapsedTime);

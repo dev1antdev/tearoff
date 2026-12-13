@@ -87,7 +87,7 @@ import { createLmuWebSocket } from '../../lmu/liveStandings/socket';
 import type { LmuLivePenaltyChannels } from '../../lmu/liveStandings/penalties';
 import {
   loadLmuTrackMap,
-  LmuTrackMapRecorder,
+  LmuTrackMapBuilder,
   LmuTrackMapStorage,
   tinyPedalTrackMapDirectories,
 } from '../../lmu/trackMap';
@@ -207,7 +207,7 @@ export async function publishLmuSDKEvents(
   );
   const { NativeLmu } = await import('../../lmu/native');
   const sdk = new NativeLmu();
-  const mapRecorder = new LmuTrackMapRecorder();
+  const mapBuilder = new LmuTrackMapBuilder();
   const mapStorage = new LmuTrackMapStorage(
     path.join(app.getPath('userData'), 'lmu-track-maps.json')
   );
@@ -385,6 +385,8 @@ export async function publishLmuSDKEvents(
   const nationalityWatch = createLmuNationalityWatch();
   let activeTrackName = '';
   let trackMap: LmuTrackMap | null = null;
+  /** The half-built line has been logged for the track being built. */
+  let mapHalfLogged = false;
   let lastBlindSpotDataIssue: string | null | undefined;
   // Lifts the player's lap fraction from LMU's 5 Hz scoring block to the poll
   // rate. Held across frames, and reset only at the two real discontinuities
@@ -603,7 +605,8 @@ export async function publishLmuSDKEvents(
             );
           }
         }
-        mapRecorder.reset(activeTrackName);
+        mapBuilder.reset(activeTrackName);
+        mapHalfLogged = false;
         // A new event, so its grid's flags are asked for afresh.
         nationalityWatch.reset();
         // And the entry the user had at the last track is not theirs here.
@@ -613,7 +616,7 @@ export async function publishLmuSDKEvents(
         resetLmuEnergyState(energyState);
         lastSessionSignature = null;
         logger.info(
-          `[lmuSdkBridge] Track ${activeTrackName}; map ${trackMap ? 'loaded' : 'not found; recording starts at the next finish-line crossing'}`
+          `[lmuSdkBridge] Track ${activeTrackName}; map ${trackMap ? 'loaded' : 'not found; building it from the cars on track'}`
         );
       }
 
@@ -943,30 +946,46 @@ export async function publishLmuSDKEvents(
       lifecycle?._onTelemetry(telemetry);
       perfMetrics.markEnd('lifecycleTelemetry');
 
-      // Runs below the frame build because it consumes it: the reconstructed
-      // fraction moves at the poll rate, where raw scoring only steps at 5 Hz
-      // and left the recorder sampling about one point in thirteen. Kept out
-      // of the span above so a map save cannot inflate that metric.
+      // Runs below the frame build because it consumes it: every car's lap
+      // fraction is reconstructed at the poll rate, where raw scoring only
+      // steps at 5 Hz, and the map is sampled by exactly that fraction --
+      // the same one the widgets place cars by, so a car is drawn where the
+      // road under it was sampled. Kept out of the span above so a map save
+      // cannot inflate that metric.
       //
-      // A map first recorded on this frame is therefore published on the next
+      // A map first built on this frame is therefore published on the next
       // poll carrying a session snapshot -- up to SESSION_POLL_INTERVAL later
       // -- rather than in this one. A map appears once per track, so the
       // delay is invisible; the existing signature reset is what forces it.
       if (!trackMap) {
-        const recordedMap = mapRecorder.update(
+        const builtMap = mapBuilder.update(
           raw,
-          telemetry.LapDistPct?.value[0] as number | undefined
+          telemetry.CarIdxLapDistPct?.value ?? [],
+          (reason) =>
+            logger.info(
+              `[lmuSdkBridge] Track map for ${activeTrackName} rejected (${reason}); building again`
+            )
         );
-        if (recordedMap) {
+        if (!mapHalfLogged && mapBuilder.progress() >= 0.5) {
+          mapHalfLogged = true;
+          logger.info(
+            `[lmuSdkBridge] Track map for ${activeTrackName} half built`
+          );
+        }
+        if (builtMap) {
           try {
-            await mapStorage.save(activeTrackName, recordedMap);
-            trackMap = recordedMap;
+            await mapStorage.save(activeTrackName, builtMap);
+            trackMap = builtMap;
             lastSessionSignature = null;
             logger.info(
-              `[lmuSdkBridge] Recorded track map for ${activeTrackName}`
+              `[lmuSdkBridge] Built track map for ${activeTrackName}`
             );
           } catch (error) {
             logger.error('[lmuSdkBridge] Failed to save track map', error);
+            // The builder stops once it has produced a map; let it build
+            // again for the next save.
+            mapBuilder.reset(activeTrackName);
+            mapHalfLogged = false;
           }
         }
       }

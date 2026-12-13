@@ -26,7 +26,7 @@ export interface SessionTrackGeometry {
  * The current track's centreline, from whichever source the running sim has.
  *
  * Le Mans Ultimate sends its map with the session: bundled for most circuits,
- * otherwise recorded from the first full lap driven. iRacing tracks come from
+ * otherwise built from where the cars on track are. iRacing tracks come from
  * the drawings shipped with the app, looked up by track id.
  *
  * `enabled` false skips loading a drawing, for a widget that is hidden.

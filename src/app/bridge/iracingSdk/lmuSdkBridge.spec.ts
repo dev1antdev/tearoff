@@ -63,7 +63,7 @@ const restState = vi.hoisted(() => ({
 }));
 
 /** Shared so the specs can observe how the bridge drives them. */
-const recorderUpdate = vi.hoisted(() => vi.fn(() => null));
+const builderUpdate = vi.hoisted(() => vi.fn(() => null));
 const lapDistanceSpies = vi.hoisted(() => ({
   create: vi.fn(() => ({ marker: 'lap-distance-state' })),
   reset: vi.fn(),
@@ -163,9 +163,10 @@ vi.mock('../../storage/flagTuning', () => ({ getFlagTuning: vi.fn() }));
 vi.mock('../../lmu/trackMap', () => ({
   loadLmuTrackMap: () => null,
   tinyPedalTrackMapDirectories: () => [],
-  LmuTrackMapRecorder: class {
+  LmuTrackMapBuilder: class {
     reset = vi.fn();
-    update = recorderUpdate;
+    progress = () => 0;
+    update = builderUpdate;
   },
   LmuTrackMapStorage: class {
     save = vi.fn();
@@ -376,11 +377,11 @@ describe('publishLmuSDKEvents lap-distance wiring', () => {
     vi.clearAllMocks();
     sdkState.running = true;
     sdkState.readThrows = false;
-    recorderUpdate.mockReturnValue(null);
+    builderUpdate.mockReturnValue(null);
   });
 
-  it('feeds the track-map recorder the reconstructed fraction', async () => {
-    // The recorder samples on lap distance, and raw scoring only steps at
+  it('feeds the track-map builder every car, with the reconstructed fractions', async () => {
+    // The builder samples by lap position, and raw scoring only steps at
     // 5 Hz, so without the smoothed value it collects about one point in
     // thirteen and never reaches the minimum a map needs. It therefore has to
     // run below the frame build, consuming it.
@@ -388,8 +389,9 @@ describe('publishLmuSDKEvents lap-distance wiring', () => {
     const { publishLmuSDKEvents } = await import('./lmuSdkBridge');
     const bridge = await publishLmuSDKEvents(overlayManager);
 
-    await vi.waitFor(() => expect(recorderUpdate).toHaveBeenCalled());
-    expect(recorderUpdate.mock.calls[0]).toHaveLength(2);
+    await vi.waitFor(() => expect(builderUpdate).toHaveBeenCalled());
+    // Frame, fractions, and the rejection reporter.
+    expect(builderUpdate.mock.calls[0]).toHaveLength(3);
 
     bridge.stop();
   });
@@ -401,7 +403,7 @@ describe('publishLmuSDKEvents lap-distance wiring', () => {
 
     // One integrator for the life of the bridge, not one per frame -- it is
     // what carries the anchor between polls.
-    await vi.waitFor(() => expect(recorderUpdate).toHaveBeenCalled());
+    await vi.waitFor(() => expect(builderUpdate).toHaveBeenCalled());
     expect(lapDistanceSpies.create).toHaveBeenCalledTimes(1);
 
     bridge.stop();

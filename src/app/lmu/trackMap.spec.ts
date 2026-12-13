@@ -1,50 +1,117 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   findBundledLmuTrackMap,
   findTinyPedalTrackMap,
   loadLmuTrackMap,
-  LmuTrackMapRecorder,
+  LmuTrackMapBuilder,
   LmuTrackMapStorage,
   lmuGroundPosition,
   normalizeLmuTrackMap,
   parseTinyPedalTrackMap,
   rotateLmuMapPointCounterClockwise,
-  type LmuMapFrame,
+  type LmuFieldFrame,
 } from './trackMap';
 
 const temporaryDirectories: string[] = [];
 
-function frame(
-  progress: number,
-  overrides: Partial<LmuMapFrame> = {}
-): LmuMapFrame {
-  return {
-    trackName: 'Lusail International Circuit',
-    lapDist: 1000,
-    playerHasVehicle: true,
-    playerVehicleIdx: 0,
-    lapStartET: 100,
-    lapInvalidated: false,
-    pos: [progress * 1000, 12, -progress * 500],
-    vehLapDistPct: [progress],
-    vehLastLapTime: [90],
-    ...overrides,
-  };
+/** A 1000 m circle: radius from circumference, positions on the ground plane. */
+const TRACK_M = 1000;
+const RADIUS_M = TRACK_M / (2 * Math.PI);
+
+const onCircle = (pct: number, offsetM = 0) => {
+  const angle = pct * Math.PI * 2;
+  const radius = RADIUS_M + offsetM;
+  return { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+};
+
+interface Car {
+  pct: number;
+  x: number;
+  z: number;
+  speed?: number;
+  available?: number;
+  inPits?: number;
+  inGarage?: number;
+  /** Metres from the centre path and to the edge, from scoring. */
+  pathLateral?: number;
+  trackEdge?: number;
 }
 
+const carAt = (pct: number, offsetM = 0, extra: Partial<Car> = {}): Car => ({
+  pct,
+  ...onCircle(pct, offsetM),
+  ...extra,
+});
+
+const field = (
+  cars: readonly Car[],
+  trackName = 'Lusail International Circuit'
+): LmuFieldFrame => ({
+  trackName,
+  lapDist: TRACK_M,
+  vehTelemetryAvailable: cars.map((car) => car.available ?? 1),
+  vehPosX: cars.map((car) => car.x),
+  vehPosZ: cars.map((car) => car.z),
+  vehSpeed: cars.map((car) => car.speed ?? 40),
+  vehInPits: cars.map((car) => car.inPits ?? 0),
+  vehInGarageStall: cars.map((car) => car.inGarage ?? 0),
+  vehPathLateral: cars.map((car) => car.pathLateral ?? 0),
+  vehTrackEdge: cars.map((car) => car.trackEdge ?? 0),
+});
+
+const pctsOf = (cars: readonly Car[]): number[] => cars.map((car) => car.pct);
+
 /**
- * A recorder that has seen a lap begin: nothing is recorded before the car
- * first crosses the line, so the frames a spec feeds next, from a later
- * `lapStartET`, are a lap from its beginning.
+ * Drives `cars` round the circle for at most `maxLaps`, one frame every 16 ms,
+ * until the builder returns a map.
  */
-function recorderBeforeTheLine(): LmuTrackMapRecorder {
-  const recorder = new LmuTrackMapRecorder();
-  recorder.update(frame(0.99, { lapStartET: 50 }));
-  return recorder;
-}
+const drive = (
+  builder: LmuTrackMapBuilder,
+  laps: number,
+  carCount = 1,
+  lapSeconds = 60
+): ReturnType<LmuTrackMapBuilder['update']> => {
+  const dt = 0.016;
+  const frames = Math.ceil((laps * lapSeconds) / dt);
+  for (let index = 0; index < frames; index += 1) {
+    const seconds = index * dt;
+    const cars: Car[] = [];
+    for (let car = 0; car < carCount; car += 1) {
+      // Spread the cars round the lap so the bins fill from several lines.
+      const pct = (seconds / lapSeconds + car * 0.137 + 0.0002) % 1;
+      cars.push(carAt(pct));
+    }
+    const map = builder.update(field(cars), pctsOf(cars));
+    if (map) return map;
+  }
+  return null;
+};
+
+/** Every point of a built map, checked to be the circle it was driven. */
+const expectCircle = (
+  points: readonly { x: number; y: number }[],
+  toleranceM = 1
+) => {
+  const centreX =
+    points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const centreY =
+    points.reduce((sum, point) => sum + point.y, 0) / points.length;
+  const radii = points.map((point) =>
+    Math.hypot(point.x - centreX, point.y - centreY)
+  );
+  const meanRadius =
+    radii.reduce((sum, radius) => sum + radius, 0) / radii.length;
+  // The map is normalised; map units follow the driven metres, so a one-metre
+  // tolerance on the driven circuit scales with the radius.
+  const tolerance = (toleranceM / RADIUS_M) * meanRadius;
+  for (const radius of radii) {
+    expect(Math.abs(radius - meanRadius)).toBeLessThan(tolerance);
+  }
+  return { centreX, centreY, meanRadius };
+};
 
 afterEach(() => {
   temporaryDirectories
@@ -119,129 +186,210 @@ describe('LMU track map', () => {
     expect(map.orientation).toBe('lmu-ccw-v1');
   });
 
-  it('promotes one full valid lap', () => {
-    const recorder = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      expect(recorder.update(frame(index / 100))).toBeNull();
-    }
-
-    const map = recorder.update(frame(0, { lapStartET: 200, pos: [0, 12, 0] }));
+  it('builds the driven circuit, from the cars on track', () => {
+    const builder = new LmuTrackMapBuilder();
+    const map = drive(builder, 1.1);
 
     expect(map?.active.trackPathPoints).toHaveLength(512);
+    expectCircle(map?.active.trackPathPoints ?? []);
+    expect(builder.progress()).toBe(1);
   });
 
-  it('records from the smoothed fraction when scoring has not moved', () => {
-    // LMU publishes lap distance at 5 Hz, so across a 64 Hz poll the scoring
-    // fraction is repeatedly identical -- and sample() drops any point whose
-    // distance has not advanced. Pinning vehLapDistPct reproduces that: the
-    // recorder collects a single point, far short of the twenty it needs.
-    const stalled = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      stalled.update(frame(index / 100, { vehLapDistPct: [0] }));
+  it('completes a solo lap in about one lap', () => {
+    const builder = new LmuTrackMapBuilder();
+    // At 16.7 m/s a lap is a minute; 1.1 laps must be enough.
+    expect(drive(builder, 1.1, 1)).not.toBeNull();
+  });
+
+  it('completes from several cars sooner than one car would', () => {
+    const builder = new LmuTrackMapBuilder();
+    let frames = 0;
+    const dt = 0.016;
+    for (let index = 0; index < 4000; index += 1) {
+      const seconds = index * dt;
+      const cars = Array.from({ length: 6 }, (_, car) =>
+        carAt((seconds / 60 + car * 0.137 + 0.0002) % 1)
+      );
+      frames += 1;
+      if (builder.update(field(cars), pctsOf(cars))) break;
     }
+    // Six cars go a sixth of a lap each: well inside a lap of the leader.
+    expect(frames * dt).toBeLessThan(30);
+  });
+
+  it('leaves out cars that are not placed, not moving, or off circuit', () => {
+    const builder = new LmuTrackMapBuilder();
+    const bad: Car[] = [
+      carAt(0, 0, { available: 0 }),
+      carAt(0, 0, { inPits: 1 }),
+      carAt(0, 0, { inGarage: 1 }),
+      carAt(0.2, 0, { speed: 2 }),
+      carAt(-1),
+      carAt(0),
+      carAt(1),
+    ];
+    expect(builder.update(field(bad), pctsOf(bad))).toBeNull();
+    expect(builder.progress()).toBe(0);
+
+    // A frozen car keeps its place in the previous frame, so it is not a
+    // sample however many frames go by.
+    const frozen = [carAt(0.3)];
+    builder.update(field(frozen), pctsOf(frozen));
+    const progress = builder.progress();
+    expect(progress).toBeGreaterThan(0);
+    for (let index = 0; index < 50; index += 1) {
+      expect(builder.update(field(frozen), pctsOf(frozen))).toBeNull();
+    }
+    // One bin, one sample: nothing more is added.
+    expect(builder.progress()).toBe(progress);
+  });
+
+  it('keeps the points a car publishes as it crosses scoring’s line hold', () => {
+    // Immediately after the line LMU's own scoring fraction can sit at zero
+    // while the refined fraction keeps advancing. Those positions are the
+    // start of the lap and must be sampled.
+    const builder = new LmuTrackMapBuilder();
+    const map = drive(builder, 1.1);
+    const points = map?.active.trackPathPoints ?? [];
+    const { centreX, centreY } = expectCircle(points);
+    const start = points[0];
+    const trueStart = onCircle(0);
     expect(
-      stalled.update(frame(0, { vehLapDistPct: [0], lapStartET: 200 }))
-    ).toBeNull();
-
-    // The same frames, with the reconstructed fraction supplied, promote a map.
-    const smoothed = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      smoothed.update(frame(index / 100, { vehLapDistPct: [0] }), index / 100);
-    }
-    const map = smoothed.update(
-      frame(0, { vehLapDistPct: [0], lapStartET: 200, pos: [0, 12, 0] }),
-      0
-    );
-
-    expect(map?.active.trackPathPoints).toHaveLength(512);
+      Math.atan2(start.y - centreY, start.x - centreX) -
+        Math.atan2(trueStart.z, trueStart.x)
+    ).toBeLessThan(0.01);
   });
 
-  it('ignores a smoothed fraction that is negative or not finite', () => {
-    // The bridge passes telemetry.LapDistPct, which is 0 with no player car
-    // and could be NaN from a garbage frame. Either must fall back to scoring
-    // rather than pinning progress.
-    const recorder = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      expect(recorder.update(frame(index / 100), NaN)).toBeNull();
+  it('is not displaced by cars scoring has not placed', () => {
+    const builder = new LmuTrackMapBuilder();
+    let map = null;
+    const dt = 0.016;
+    for (let index = 0; index < 4200 && !map; index += 1) {
+      const seconds = index * dt;
+      // Twenty cars frozen at the line by scoring, 150 m short of it, while
+      // one car drives the circuit.
+      const unplaced = Array.from({ length: 20 }, () => carAt(0, -150));
+      const driver = carAt((seconds / 60 + 0.0002) % 1);
+      const cars = [...unplaced, driver];
+      map = builder.update(field(cars), pctsOf(cars));
     }
-    const map = recorder.update(
-      frame(0, { lapStartET: 200, pos: [0, 12, 0] }),
-      -1
-    );
-
-    expect(map?.active.trackPathPoints).toHaveLength(512);
-  });
-
-  it('accepts a timed lap even when LMU marks it invalidated', () => {
-    const recorder = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      recorder.update(frame(index / 100, { lapInvalidated: index === 50 }));
-    }
-    expect(recorder.update(frame(0, { lapStartET: 200 }))).not.toBeNull();
-  });
-
-  it('records nothing of the lap a race starts with, which begins behind the line', () => {
-    // As on the recorded race: the lap is timed from the green flag, the car
-    // is on the grid behind the line, and the game reads its distance as
-    // zero until it crosses. Where it stood was taken for the start of the
-    // lap, so the outline began well short of the line.
-    const fromTheGrid = new LmuTrackMapRecorder();
-    for (let step = 0; step < 10; step++) {
-      fromTheGrid.update(frame(0, { pos: [-139 + step * 13.9, 12, 0] }));
-    }
-    for (let index = 0; index <= 100; index++) {
-      fromTheGrid.update(frame(index / 100));
-    }
-    // The first lap is timed, and is not a lap from the line: no map of it.
+    const points = map?.active.trackPathPoints ?? [];
+    const { centreX, centreY } = expectCircle(points);
+    const start = points[0];
+    const trueStart = onCircle(0);
     expect(
-      fromTheGrid.update(frame(0, { lapStartET: 200, pos: [0, 12, 0] }))
-    ).toBeNull();
+      Math.atan2(start.y - centreY, start.x - centreX) -
+        Math.atan2(trueStart.z, trueStart.x)
+    ).toBeLessThan(0.01);
+  });
 
-    // The lap after it is, and is the map a lap from the line gives.
-    for (let index = 1; index <= 100; index++) {
-      fromTheGrid.update(frame(index / 100, { lapStartET: 200 }));
-    }
-    const map = fromTheGrid.update(
-      frame(0, { lapStartET: 300, pos: [0, 12, 0] })
+  it('interpolates a genuinely empty bin between sampled ones', () => {
+    const builder = new LmuTrackMapBuilder();
+    // Three single bins nobody happened to be in: bridged from either side.
+    const missing = new Set([100, 200, 300]);
+    const bins = Array.from({ length: 512 }, (_, bin) => bin).filter(
+      (bin) => !missing.has(bin)
     );
-
-    const fromTheLine = recorderBeforeTheLine();
-    for (let index = 0; index <= 100; index++) {
-      fromTheLine.update(frame(index / 100));
-    }
-    const expected = fromTheLine.update(
-      frame(0, { lapStartET: 200, pos: [0, 12, 0] })
-    );
+    const cars = bins.map((bin) => carAt((bin + 0.25) / 512));
+    const map = builder.update(field(cars), pctsOf(cars));
     expect(map).not.toBeNull();
-    expect(map).toEqual(expected);
+    expectCircle(map?.active.trackPathPoints ?? []);
   });
 
-  it('records a lap whose first frame still reads the end of the last one', () => {
-    // On the recorded race the lap's clock starts a few frames before the
-    // lap fraction goes back to nought. The first of those, 0.9996 of a
-    // lap, taken as the first sample, left every later sample behind it and
-    // the lap with one point.
-    const recorder = recorderBeforeTheLine();
-    recorder.update(frame(0.9996));
-    recorder.update(frame(0.9998));
-    for (let index = 1; index <= 100; index++) {
-      recorder.update(frame(index / 100));
-    }
+  it('refuses a long gap until later laps cover it', () => {
+    const builder = new LmuTrackMapBuilder();
+    const allBins = Array.from({ length: 512 }, (_, bin) => bin);
+    const missing = new Set([100, 101, 102, 103]);
+    const cover = (bins: number[]) => {
+      const cars = bins.map((bin) => carAt((bin + 0.25) / 512));
+      return { cars, pcts: pctsOf(cars) };
+    };
 
-    const map = recorder.update(frame(0, { lapStartET: 200, pos: [0, 12, 0] }));
-
-    expect(map?.active.trackPathPoints).toHaveLength(512);
+    const gapped = cover(allBins.filter((bin) => !missing.has(bin)));
+    expect(builder.update(field(gapped.cars), gapped.pcts)).toBeNull();
+    // Three empty bins in a row would be bridged; four are too many.
+    expect(builder.progress()).toBeGreaterThan(0.97);
+    const filled = cover([...missing]);
+    expect(builder.update(field(filled.cars), filled.pcts)).not.toBeNull();
   });
 
-  it('records nothing of a lap it did not see begin', () => {
-    const recorder = new LmuTrackMapRecorder();
-    // Joined two hundredths into a lap: its start was not seen.
-    for (let index = 2; index <= 100; index++) {
-      recorder.update(frame(index / 100));
-    }
+  it('throws away a shape that teleports, reports why and starts again', () => {
+    const builder = new LmuTrackMapBuilder();
+    const onReject = vi.fn();
+    const everyBin = Array.from({ length: 512 }, (_, bin) => bin);
+    const straight = everyBin.map((bin) => carAt((bin + 0.25) / 512));
+    // One bin a long way off the circle: a spur no circuit has.
+    const spur = carAt(120.5 / 512, 60);
+    straight[120] = spur;
     expect(
-      recorder.update(frame(0, { lapStartET: 200, pos: [0, 12, 0] }))
+      builder.update(field(straight), pctsOf(straight), onReject)
     ).toBeNull();
+    expect(onReject).toHaveBeenCalledWith('jump');
+    // The samples went with it: the next attempt starts from nothing.
+    expect(builder.progress()).toBe(0);
+
+    const clean = everyBin.map((bin) => carAt((bin + 0.25) / 512));
+    expect(builder.update(field(clean), pctsOf(clean))).not.toBeNull();
+  });
+
+  it('starts the samples over when the track changes', () => {
+    const builder = new LmuTrackMapBuilder();
+    const half = Array.from({ length: 256 }, (_, bin) =>
+      carAt((bin + 0.25) / 512)
+    );
+    builder.update(field(half), pctsOf(half));
+    expect(builder.progress()).toBeGreaterThan(0.4);
+    const other = [carAt(0.2)];
+    expect(
+      builder.update(
+        field(other, 'Sebring International Raceway'),
+        pctsOf(other)
+      )
+    ).toBeNull();
+    expect(builder.progress()).toBeLessThan(0.01);
+  });
+
+  it.each([1, -1])(
+    'does not save a runoff as part of the circuit (%i side)',
+    (side) => {
+      const builder = new LmuTrackMapBuilder();
+      const dt = 0.016;
+      const lapSeconds = 60;
+      const perLap = Math.floor(lapSeconds / dt);
+      // One long paved runoff a fifth of the way round: far outside the track
+      // edge, but neither in the pits nor off the world. The sim's edge is
+      // signed like the lateral offset, so both sides are checked.
+      for (let index = 0; index < perLap; index += 1) {
+        const pct = (index * dt) / lapSeconds;
+        const wide = pct >= 0.3 && pct < 0.5;
+        const car = carAt(pct, wide ? 25 : 0, {
+          pathLateral: side * (wide ? 25 : 0.4),
+          trackEdge: side * 8,
+        });
+        expect(builder.update(field([car]), pctsOf([car]))).toBeNull();
+      }
+      // The stretch across the runoff was not taken, so the lap is not
+      // complete.
+      expect(builder.progress()).toBeLessThan(0.9);
+
+      // A clean lap fills it in, and the map is the circuit.
+      let map = null;
+      for (let index = 0; index < perLap && !map; index += 1) {
+        const pct = (index * dt) / lapSeconds;
+        const car = carAt(pct, 0, { pathLateral: 0.4, trackEdge: 8 });
+        map = builder.update(field([car]), pctsOf([car]));
+      }
+      expect(map).not.toBeNull();
+      expectCircle(map?.active.trackPathPoints ?? []);
+    }
+  );
+
+  it('asks nothing of lap times or lap validity', () => {
+    // The frame the builder takes has no lap time or validity in it at all:
+    // a circuit is built from positions, whether or not any lap was timed.
+    const builder = new LmuTrackMapBuilder();
+    expect('vehLastLapTime' in field([carAt(0.5)])).toBe(false);
+    expect(drive(builder, 1.1)).not.toBeNull();
   });
 
   it('parses TinyPedal raw map coordinates', () => {

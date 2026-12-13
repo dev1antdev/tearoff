@@ -16,18 +16,6 @@ interface RecordedPoint {
   distance: number;
 }
 
-export interface LmuMapFrame {
-  trackName: string;
-  lapDist: number;
-  playerHasVehicle: boolean;
-  playerVehicleIdx: number;
-  lapStartET?: number;
-  lapInvalidated?: boolean;
-  pos?: ArrayLike<number>;
-  vehLapDistPct: ArrayLike<number>;
-  vehLastLapTime: ArrayLike<number>;
-}
-
 const finite = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value);
 
@@ -239,109 +227,288 @@ export function tinyPedalTrackMapDirectories(): string[] {
   return configured ? [configured, ...drives] : drives;
 }
 
-export class LmuTrackMapRecorder {
-  private trackName = '';
-  private lapStartET: number | null = null;
-  private recording = false;
-  private points: RecordedPoint[] = [];
-
+/**
+ * What the builder reads from one frame: every car's world position and how
+ * far round the lap it is. Positions come from the 100 Hz telemetry block,
+ * lap fractions from the caller's refined `CarIdxLapDistPct` -- the same
+ * fraction every map widget places cars by, so a car is drawn exactly where
+ * the map was sampled.
+ */
+export interface LmuFieldFrame {
+  trackName: string;
+  /** Track length in metres, from the scoring block. */
+  lapDist: number;
+  /** Absent on a frame that carries no per-car block; nothing is sampled. */
+  vehTelemetryAvailable?: ArrayLike<number>;
+  vehPosX?: ArrayLike<number>;
+  vehPosZ?: ArrayLike<number>;
+  /** Velocity magnitude per car, m/s. */
+  vehSpeed?: ArrayLike<number>;
+  vehInPits?: ArrayLike<number>;
+  vehInGarageStall?: ArrayLike<number>;
   /**
-   * @param smoothedProgress The player's lap fraction reconstructed at the
-   *   poll rate. Preferred over the raw scoring fraction, which only moves at
-   *   5 Hz and left the recorder sampling roughly one point in thirteen.
-   *   Rejected when negative as well as non-finite: the caller passes
-   *   `telemetry.LapDistPct`, which is 0 with no player car -- finite, and
-   *   would otherwise beat the fallback and pin progress at 0.
+   * Where each car sits across the road, from scoring: metres from the
+   * approximate centre path and the track edge on its own side from that
+   * path. A car beyond the edge (`|pathLateral| > |trackEdge|`) contributes
+   * nothing, so a runoff cannot be saved as part of the circuit. Absent, or
+   * 0 for a slot, means unknown and screens nothing.
    */
-  update(frame: LmuMapFrame, smoothedProgress?: number): LmuTrackMap | null {
-    if (frame.trackName !== this.trackName) this.reset(frame.trackName);
-    if (
-      !frame.playerHasVehicle ||
-      frame.playerVehicleIdx < 0 ||
-      !finite(frame.lapStartET) ||
-      !frame.pos ||
-      frame.lapDist <= 0
-    ) {
-      return null;
+  vehPathLateral?: ArrayLike<number>;
+  vehTrackEdge?: ArrayLike<number>;
+}
+
+export type LmuMapBuildRejection = 'length' | 'jump';
+
+/** Lap-position bins the map is built in: one per resampled map point. */
+const MAP_BINS = RESAMPLED_POINTS;
+/**
+ * A stop or a creep contributes no position (a pit box, a spin); anything
+ * being driven counts, including a hairpin at 30 km/h (8.3 m/s).
+ */
+const MIN_SAMPLE_SPEED_MS = 3;
+/** Bins that must hold a position before the shape is judged complete. */
+const MIN_FILLED_SHARE = 0.97;
+/** Longest run of empty bins the interpolation may bridge, either way round. */
+const MAX_EMPTY_RUN = 3;
+/**
+ * Metres beyond the track edge a car may still be sampled: kerbs, the white
+ * line's own width and scoring's approximate centre path all move the edge
+ * about this much.
+ */
+const OUTSIDE_TRACK_MARGIN_M = 1;
+/** The closed polyline may differ from the stated lap length by this much. */
+const LENGTH_TOLERANCE = 0.15;
+/** No step between neighbouring bins may be longer than this many bin widths. */
+const MAX_STEP_FACTOR = 4;
+
+/**
+ * Builds a circuit's map from where every car on track actually is.
+ *
+ * The old recorder asked for one lap of the player's car with a time the game
+ * had already written, so a lap voided for track limits (which LMU gives no
+ * time) or the first lap read before the 5 Hz scoring block caught up was
+ * thrown away without a trace -- on an unfamiliar circuit, by definition the
+ * common case. This takes positions from every car, timed or not, and asks
+ * only that the lap position is valid and moving: a car scoring has not
+ * placed yet, or one the estimator has frozen, contributes nothing.
+ *
+ * A bin's position is the mean of the samples in it, so several cars' lines
+ * through a corner average into the road. Once enough bins hold a position,
+ * the shape is checked (lap length, no teleport-sized step) and either
+ * returned for saving or thrown away and started again.
+ */
+export class LmuTrackMapBuilder {
+  private trackName = '';
+  private lapDist = 0;
+  private sumX = new Float64Array(MAP_BINS);
+  private sumY = new Float64Array(MAP_BINS);
+  private count = new Uint32Array(MAP_BINS);
+  /** Each slot's refined fraction last frame, to tell progress from a freeze. */
+  private previousPct = new Float64Array(0);
+  /** A map was returned; wait for `reset` before building another. */
+  private done = false;
+
+  /** Share of the lap covered so far, 0..1. */
+  progress(): number {
+    if (this.done) return 1;
+    let filled = 0;
+    for (let bin = 0; bin < MAP_BINS; bin += 1) {
+      if (this.count[bin] > 0) filled += 1;
     }
-
-    const progress =
-      smoothedProgress !== undefined &&
-      finite(smoothedProgress) &&
-      smoothedProgress >= 0
-        ? smoothedProgress
-        : frame.vehLapDistPct[frame.playerVehicleIdx];
-    if (!finite(progress)) return null;
-
-    if (this.lapStartET === null) {
-      // Nothing is taken until the car first crosses the line on a lap the
-      // game times. A lap that is already under way has no beginning to
-      // record, and the one a race starts with is timed from the green flag
-      // with the car behind the line: the game reads its distance as zero
-      // until it gets there, so where it stood would be recorded as the
-      // start of the lap, 139 m short of the line on the recorded race.
-      this.lapStartET = frame.lapStartET;
-      this.recording = false;
-    } else if (frame.lapStartET > this.lapStartET) {
-      const completed = this.finishLap(
-        frame.lapDist,
-        frame.vehLastLapTime[frame.playerVehicleIdx]
-      );
-      this.lapStartET = frame.lapStartET;
-      this.recording = true;
-      this.points = [];
-      this.sample(frame, progress);
-      return completed;
-    }
-
-    if (!this.recording) return null;
-    this.sample(frame, progress);
-    return null;
+    return filled / MAP_BINS;
   }
 
   reset(trackName = ''): void {
     this.trackName = trackName;
-    this.lapStartET = null;
-    this.recording = false;
-    this.points = [];
+    this.lapDist = 0;
+    this.sumX.fill(0);
+    this.sumY.fill(0);
+    this.count.fill(0);
+    this.previousPct = new Float64Array(0);
+    this.done = false;
   }
 
-  private sample(frame: LmuMapFrame, progress: number): void {
-    if (!frame.pos) return;
-    // A lap is recorded from the line, so its first sample is early in it.
-    // The lap fraction is a few frames behind the lap's clock and still
-    // reads the end of the lap just finished: taken as this lap's first
-    // sample that would lie beyond every one that follows, and each of
-    // those would be dropped for not being further round.
-    if (this.points.length === 0 && progress > 0.5) return;
-    const position = lmuGroundPosition(frame.pos);
-    const distance = progress * frame.lapDist;
-    const previous = this.points[this.points.length - 1];
-    if (
-      !position ||
-      distance < 0 ||
-      (previous && distance <= previous.distance)
-    )
-      return;
-    this.points.push({ ...position, distance });
-  }
-
-  private finishLap(
-    trackLength: number,
-    lastLapTime: number
+  /**
+   * Adds this frame's cars and returns the finished map once it exists.
+   *
+   * @param pcts per-car lap fraction refined to the poll rate
+   *             (`telemetry.CarIdxLapDistPct.value`)
+   * @param onReject called once for each attempt the shape check throws away
+   */
+  update(
+    frame: LmuFieldFrame,
+    pcts: ArrayLike<number>,
+    onReject?: (reason: LmuMapBuildRejection) => void
   ): LmuTrackMap | null {
-    const first = this.points[0];
-    const last = this.points[this.points.length - 1];
-    if (
-      !finite(lastLapTime) ||
-      lastLapTime <= 0 ||
-      this.points.length < MIN_RECORDED_POINTS ||
-      !first ||
-      !last
-    ) {
+    if (frame.trackName !== this.trackName) this.reset(frame.trackName);
+    if (this.done || !(frame.lapDist > 0) || pcts.length === 0) return null;
+    this.lapDist = frame.lapDist;
+
+    const available = frame.vehTelemetryAvailable;
+    const posX = frame.vehPosX;
+    const posZ = frame.vehPosZ;
+    const speed = frame.vehSpeed;
+    const inPits = frame.vehInPits;
+    const inGarage = frame.vehInGarageStall;
+    const pathLateral = frame.vehPathLateral;
+    const trackEdge = frame.vehTrackEdge;
+    if (!available || !posX || !posZ || !speed || !inPits || !inGarage) {
       return null;
     }
-    return normalizeLmuTrackMap(this.points, trackLength);
+    const slots = Math.min(
+      pcts.length,
+      available.length,
+      posX.length,
+      posZ.length,
+      speed.length,
+      inPits.length,
+      inGarage.length
+    );
+    if (this.previousPct.length < slots) {
+      this.previousPct = new Float64Array(slots).fill(-1);
+    }
+    if (this.previousPct.length > slots) {
+      this.previousPct = this.previousPct.slice(0, slots);
+    }
+
+    for (let carIdx = 0; carIdx < slots; carIdx += 1) {
+      const pct = pcts[carIdx];
+      const previous = this.previousPct[carIdx];
+      this.previousPct[carIdx] = pct;
+      if (
+        available[carIdx] !== 1 ||
+        !(pct > 0) ||
+        !(pct < 1) ||
+        pct === previous ||
+        inPits[carIdx] !== 0 ||
+        inGarage[carIdx] !== 0 ||
+        !(speed[carIdx] >= MIN_SAMPLE_SPEED_MS)
+      ) {
+        continue;
+      }
+      const x = posX[carIdx];
+      const y = -posZ[carIdx];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      // Beyond the track edge: a runoff, a spin onto the grass, a cut. Its
+      // position says where the car went, not where the circuit runs. The
+      // edge is signed like the lateral offset in some builds, so both are
+      // compared by magnitude.
+      const edge = trackEdge?.[carIdx];
+      const lateral = pathLateral?.[carIdx];
+      if (
+        typeof edge === 'number' &&
+        typeof lateral === 'number' &&
+        Number.isFinite(edge) &&
+        Number.isFinite(lateral) &&
+        Math.abs(edge) > 0 &&
+        Math.abs(lateral) > Math.abs(edge) + OUTSIDE_TRACK_MARGIN_M
+      ) {
+        continue;
+      }
+      const bin = Math.round(pct * MAP_BINS) % MAP_BINS;
+      this.sumX[bin] += x;
+      this.sumY[bin] += y;
+      this.count[bin] += 1;
+    }
+
+    if (!this.complete()) return null;
+
+    const points = this.points();
+    const rejection = this.validate(points);
+    if (rejection) {
+      onReject?.(rejection);
+      this.clearSamples();
+      return null;
+    }
+    this.done = true;
+    return normalizeLmuTrackMap(points, frame.lapDist);
+  }
+
+  private clearSamples(): void {
+    this.sumX.fill(0);
+    this.sumY.fill(0);
+    this.count.fill(0);
+    // The next frame is a fresh attempt: its cars may not have moved since
+    // the thrown-away one, and they still have to count.
+    this.previousPct.fill(-1);
+  }
+
+  private complete(): boolean {
+    let filled = 0;
+    for (let bin = 0; bin < MAP_BINS; bin += 1) {
+      if (this.count[bin] > 0) filled += 1;
+    }
+    if (filled / MAP_BINS < MIN_FILLED_SHARE) return false;
+    let run = 0;
+    for (let bin = 0; bin < MAP_BINS + MAX_EMPTY_RUN; bin += 1) {
+      if (this.count[bin % MAP_BINS] === 0) {
+        run += 1;
+        if (run > MAX_EMPTY_RUN) return false;
+      } else {
+        run = 0;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * One point per bin, averaged where there are samples and interpolated
+   * between the nearest filled bins either side of an empty one. An empty bin
+   * only exists inside the short runs `complete` allows, so the interpolation
+   * cannot invent a corner.
+   */
+  private points(): RecordedPoint[] {
+    const step = this.lapDist / MAP_BINS;
+    const filled = (bin: number): boolean =>
+      this.count[(bin + MAP_BINS) % MAP_BINS] > 0;
+    const point = (bin: number): RecordedPoint => {
+      const at = (bin + MAP_BINS) % MAP_BINS;
+      return {
+        x: this.sumX[at] / this.count[at],
+        y: this.sumY[at] / this.count[at],
+        distance: at * step,
+      };
+    };
+    const points: RecordedPoint[] = [];
+    for (let bin = 0; bin < MAP_BINS; bin += 1) {
+      if (filled(bin)) {
+        points.push(point(bin));
+        continue;
+      }
+      let before = 1;
+      while (before <= MAX_EMPTY_RUN && !filled(bin - before)) before += 1;
+      let after = 1;
+      while (after <= MAX_EMPTY_RUN && !filled(bin + after)) after += 1;
+      const from = point(bin - before);
+      const to = point(bin + after);
+      const share = before / (before + after);
+      points.push({
+        x: from.x + (to.x - from.x) * share,
+        y: from.y + (to.y - from.y) * share,
+        distance: bin * step,
+      });
+    }
+    return points;
+  }
+
+  /** Why the shape cannot be the circuit, or null when it can. */
+  private validate(
+    points: readonly RecordedPoint[]
+  ): LmuMapBuildRejection | null {
+    let length = 0;
+    let longest = 0;
+    for (let index = 0; index < points.length; index += 1) {
+      const from = points[index];
+      const to = points[(index + 1) % points.length];
+      const step = Math.hypot(to.x - from.x, to.y - from.y);
+      length += step;
+      longest = Math.max(longest, step);
+    }
+    if (Math.abs(length - this.lapDist) > this.lapDist * LENGTH_TOLERANCE) {
+      return 'length';
+    }
+    if (longest > (this.lapDist / MAP_BINS) * MAX_STEP_FACTOR) return 'jump';
+    return null;
   }
 }
 

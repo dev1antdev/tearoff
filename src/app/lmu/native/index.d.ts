@@ -407,6 +407,15 @@ export interface LmuRawTelemetry {
   vehPosZ: Float64Array;
   vehOriX: Float64Array;
   vehOriZ: Float64Array;
+  /**
+   * Metres from the approximate centre path, per car, from scoring. With
+   * `vehTrackEdge` it says whether a car is beyond the track edge:
+   * `|vehPathLateral| > vehTrackEdge`. 0 means scoring has not described the
+   * slot, which is treated as unknown rather than as the centreline.
+   */
+  vehPathLateral?: ArrayLike<number>;
+  /** Metres from that same centre path to the track edge on the car's side. */
+  vehTrackEdge?: ArrayLike<number>;
   /** 100 Hz speed magnitude per car, m/s, from the telemetry block. */
   vehSpeed?: ArrayLike<number>;
   /** 100 Hz lap number per car. */

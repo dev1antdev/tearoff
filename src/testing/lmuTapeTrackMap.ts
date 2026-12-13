@@ -11,8 +11,8 @@
  * for the rivals box.
  *
  * The outline is found as the bridge finds it for a circuit with nothing
- * stored: the one bundled with the app. Beside it the app's own recorder is
- * run over the same frames, which is how a circuit with no bundled map gets
+ * stored: the one bundled with the app. Beside it the app's own map builder
+ * runs over the same frames, which is how a circuit with no bundled map gets
  * one, so a spec can hold the two against each other. The track profile is
  * recorded and published by the app's own recorder, merge rules and
  * processor, held in memory where the store would hold it.
@@ -28,7 +28,7 @@ import type {
 } from '@irdashies/types';
 import {
   findBundledLmuTrackMap,
-  LmuTrackMapRecorder,
+  LmuTrackMapBuilder,
 } from '../app/lmu/trackMap';
 import {
   sessionSecondsFrameClock,
@@ -100,10 +100,10 @@ export interface LmuTapeTrackMap {
   /** The bundled map itself. */
   bundled: LmuTrackMap | null;
   /**
-   * The map the app's own recorder made of the first lap of the player's it
-   * took on the tape; null where the tape holds none.
+   * The map the app's own builder made from the cars on the tape; null where
+   * the tape holds none.
    */
-  recorded: LmuTrackMap | null;
+  built: LmuTrackMap | null;
   ticks: LmuTapeMapTick[];
   /** Every move of the player's car into its second or third sector. */
   sectorEntries: LmuTapeSectorEntry[];
@@ -165,15 +165,16 @@ const numberOf = (frame: Telemetry, key: keyof Telemetry): number | null => {
 
 /**
  * The track state sees a frame twenty-five times a second, as the host runs
- * its channel, and the cars are placed on each update of it. The two
- * recorders and the profile's processor see every frame, as in the app.
+ * its channel, and the cars are placed on each update of it. The map builder,
+ * the profile recorder and the profile's processor see every frame, as in
+ * the app.
  */
 export const playLmuTapeTrackMap = async ({
   tapePath = LMU_CURATED_TAPE_PATH,
 }: { tapePath?: string } = {}): Promise<LmuTapeTrackMap> => {
   const trackState = new TrackStateProcessor();
   trackState.onLifecycle({ type: 'enter', replay: false });
-  const mapRecorder = new LmuTrackMapRecorder();
+  const mapBuilder = new LmuTrackMapBuilder();
   const schedule: TickSchedule = {};
 
   // The profile, held in memory where the store would hold it.
@@ -209,7 +210,7 @@ export const playLmuTapeTrackMap = async ({
   let trackName = '';
   let bundled: LmuTrackMap | null = null;
   let drawing: TrackDrawing | null = null;
-  let recorded: LmuTrackMap | null = null;
+  let built: LmuTrackMap | null = null;
   let lastVersion = -1;
   const ticks: LmuTapeMapTick[] = [];
 
@@ -235,11 +236,11 @@ export const playLmuTapeTrackMap = async ({
       }
       profileRecorder.onFrame(telemetry);
       profiles.onFrame(telemetry);
-      // The bridge stops recording once a circuit has a map; here the first
+      // The bridge stops building once a circuit has a map; here the first
       // one is kept and the rest of the tape is left alone, to the same end.
-      recorded ??= mapRecorder.update(
+      built ??= mapBuilder.update(
         frame.raw,
-        numberOf(telemetry, 'LapDistPct') ?? undefined
+        telemetry.CarIdxLapDistPct?.value ?? []
       );
 
       // Every move into the next sector, placed as the profile places it.
@@ -292,7 +293,7 @@ export const playLmuTapeTrackMap = async ({
     trackName,
     drawing,
     bundled,
-    recorded,
+    built,
     ticks,
     sectorEntries,
   };

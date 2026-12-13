@@ -127,7 +127,7 @@ export const TrackMapSettings = () => {
   return (
     <BaseSettingsSection
       title="Track Map"
-      description="Configure track map visualization settings. Under Le Mans Ultimate the circuit is drawn from the map that comes with the session: bundled for most circuits, otherwise drawn from your first full lap. A sector under a yellow flag is marked there once the sectors are known, and cars are never ringed as off track, which that sim does not report."
+      description="Configure track map visualization settings. Under Le Mans Ultimate the circuit is drawn from the map that comes with the session: bundled for most circuits, otherwise built from the cars on track, usually within a minute. A sector under a yellow flag is marked there once the sectors are known, and cars are never ringed as off track, which that sim does not report."
       settings={settings}
       onSettingsChange={setSettings}
       widgetId="map"
