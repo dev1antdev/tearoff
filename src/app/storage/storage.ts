@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import logger from '../logger';
+import { storageErrorCode } from './storageStatus';
 import { createDebouncedAtomicWriter } from './debouncedAtomicWriter';
 
 // Resolved on first use, not at import: a module that only reads a test's
@@ -12,6 +13,27 @@ const configFile = (): string =>
   (configFilePath ??= path.join(app.getPath('userData'), 'config.json'));
 
 type Contents = Record<string, unknown>;
+
+/** The check every JSON file this module writes is held to. */
+export const isJsonObject = (value: unknown): value is Contents =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * How many times a startup read is tried, and how long it waits between
+ * tries.
+ *
+ * A file another program holds -- a virus scanner mid-scan, on Windows -- is
+ * not a broken file, and replacing it with an older copy or with defaults is
+ * the one thing that must not happen. Half a second in total is invisible at
+ * startup and sees off every lock that clears on its own.
+ */
+export const STARTUP_READ_ATTEMPTS = 5;
+export const STARTUP_READ_RETRY_MS = 100;
+
+/** Runs before the app is ready, so the wait is the blocking kind. */
+const waitAtStartup = (milliseconds: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+};
 
 // Latest known contents per file. Reads are served from here, never from the
 // disk: a file is read once, at startup, and then only written.
@@ -34,13 +56,68 @@ const isMissingFile = (error: unknown): boolean =>
  *
  * A copy rather than a move: a crash while copying leaves the main file
  * untouched, so the writer never has to choose between the old file and none.
+ * Only a file the reader would accept becomes the backup: after a restore,
+ * the file on disk is the one that no longer parses, and copying that over
+ * the good copy would leave nothing to restore from on the next start.
+ *
+ * The text read is what is written, not the file copied again: a file must
+ * not be able to change between being checked and being kept. The copy is
+ * made through a temporary file of its own, so a write that stops half-way
+ * cannot cut the last good copy short; a copy that cannot be updated leaves
+ * the previous one and is only a warning, because the file the user asked to
+ * write is the thing that must not be lost.
  */
-const keepBackup = async (filePath: string): Promise<void> => {
+const keepBackup = async (
+  filePath: string,
+  isUsable: (value: unknown) => boolean
+): Promise<void> => {
+  let text: string;
   try {
-    await fsp.copyFile(filePath, backupPath(filePath));
+    text = await fsp.readFile(filePath, 'utf8');
   } catch (error) {
-    if (isMissingFile(error)) return;
-    logger.warn('Could not keep a backup of %s', filePath, error);
+    if (!isMissingFile(error)) {
+      logger.warn(
+        'Could not keep a backup of %s',
+        path.basename(filePath),
+        error
+      );
+    }
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    logger.warn(
+      'Did not back up %s: it does not parse',
+      path.basename(filePath)
+    );
+    return;
+  }
+  if (!isUsable(parsed)) {
+    logger.warn(
+      'Did not back up %s: it is not a file the app can read',
+      path.basename(filePath)
+    );
+    return;
+  }
+  // The copy gets a file of its own before it replaces the old one: a write
+  // that stops half-way must not leave the last good copy cut short. A copy
+  // that cannot be updated leaves the previous one in place and does not stop
+  // the save: the file being written is the one the user asked for, and
+  // losing their change to keep a copy of it would be the worse trade.
+  const backup = backupPath(filePath);
+  const tempBackup = `${backup}.${process.pid}.tmp`;
+  try {
+    await fsp.writeFile(tempBackup, text, 'utf8');
+    await fsp.rename(tempBackup, backup);
+  } catch (error) {
+    await fsp.unlink(tempBackup).catch(() => undefined);
+    logger.warn(
+      'Could not update the backup of %s; the previous copy is kept',
+      path.basename(filePath),
+      error
+    );
   }
 };
 
@@ -54,11 +131,12 @@ const keepBackup = async (filePath: string): Promise<void> => {
  */
 export const writeFileAtomically = async (
   filePath: string,
-  contents: string
+  contents: string,
+  isUsable: (value: unknown) => boolean = isJsonObject
 ): Promise<void> => {
   const tempPath = `${filePath}.${process.pid}.tmp`;
   await fsp.writeFile(tempPath, contents, 'utf8');
-  await keepBackup(filePath);
+  await keepBackup(filePath, isUsable);
   await fsp.rename(tempPath, filePath);
 };
 
@@ -69,21 +147,13 @@ const writerFor = (filePath: string) => {
     writer = createDebouncedAtomicWriter({
       filePath,
       serialize: () => JSON.stringify(cache.get(filePath) ?? {}),
-      onBeforeRename: () => keepBackup(filePath),
+      onBeforeRename: () => keepBackup(filePath, isJsonObject),
       onSuccess: () => undefined,
       onError: (error) => logger.warn('Failed to write config file', error),
     });
     writers.set(filePath, writer);
   }
   return writer;
-};
-
-const toContents = (raw: unknown): Contents => {
-  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
-    return raw as Contents;
-  }
-  logger.warn('Config file does not contain an object');
-  return {};
 };
 
 // Files already said to be missing. A first start reads the same file
@@ -108,28 +178,51 @@ const reportReadFailure = (filePath: string, error: unknown): void => {
   logger.warn('Creating new config file');
 };
 
+/** What one attempt at reading a file at startup found. */
+type StartupRead =
+  | { kind: 'missing'; error: unknown }
+  | { kind: 'unreadable'; code: string }
+  | { kind: 'rejected'; error?: unknown }
+  | { kind: 'accepted'; contents: Contents };
+
 /**
- * The last copy that still parses, when the file itself no longer does.
+ * Reads a file at startup, giving a lock that clears in a moment the chance
+ * to.
  *
- * A file cut short by a crash or a full disk is the case this exists for. The
- * recovered contents are written back over the broken file once, so the next
- * save starts from what the user had rather than from the defaults.
+ * Only "no such file" is taken at its word. Any other read failure means the
+ * file's state is unknown, and a file whose state is unknown is never
+ * replaced with an older copy or with defaults -- that is how a brief lock
+ * becomes permanent data loss.
  */
-const recoverFromBackupAtStartup = (filePath: string): Contents | undefined => {
-  let contents: Contents;
-  try {
-    contents = toContents(
-      JSON.parse(fs.readFileSync(backupPath(filePath), 'utf8'))
-    );
-  } catch {
-    return undefined;
+const readAtStartup = (filePath: string): StartupRead => {
+  let text: string | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < STARTUP_READ_ATTEMPTS; attempt += 1) {
+    try {
+      text = fs.readFileSync(filePath, 'utf8');
+      break;
+    } catch (error) {
+      lastError = error;
+      if (isMissingFile(error)) return { kind: 'missing', error };
+      if (attempt < STARTUP_READ_ATTEMPTS - 1) {
+        waitAtStartup(STARTUP_READ_RETRY_MS);
+      }
+    }
   }
-  logger.warn(
-    '%s could not be read: restored the last good copy from its backup',
-    path.basename(filePath)
-  );
-  return contents;
+  if (text === undefined) {
+    return { kind: 'unreadable', code: storageErrorCode(lastError) };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return { kind: 'rejected', error };
+  }
+  if (!isJsonObject(parsed)) return { kind: 'rejected' };
+  return { kind: 'accepted', contents: parsed };
 };
+
+export type StartupLoadResult = 'loaded' | 'unreadable';
 
 /**
  * Reads a file into the cache, once.
@@ -138,34 +231,65 @@ const recoverFromBackupAtStartup = (filePath: string): Contents | undefined => {
  * is ready: the Chromium switches and the overlay's visibility are decided
  * before `whenReady`, and both need config.json. Every later read is served
  * from `cache`, so nothing on a runtime path touches the disk.
+ *
+ * A file that cannot be read is reported as such and left alone: the caller
+ * stops the app rather than let a session of settings edits land on top of
+ * whatever is out of reach.
  */
 export const loadDataFileAtStartup = (
   filePath: string = configFile()
-): void => {
-  try {
-    cache.set(
-      filePath,
-      toContents(JSON.parse(fs.readFileSync(filePath, 'utf8')))
+): StartupLoadResult => {
+  const read = readAtStartup(filePath);
+  if (read.kind === 'unreadable') {
+    logger.error(
+      '%s could not be read at startup (%s); leaving it as it is',
+      path.basename(filePath),
+      read.code
     );
-  } catch (error) {
-    if (isMissingFile(error)) {
-      reportReadFailure(filePath, error);
-      cache.set(filePath, {});
-      return;
-    }
-    const recovered = recoverFromBackupAtStartup(filePath);
-    if (recovered) {
-      cache.set(filePath, recovered);
-      writerFor(filePath).schedule();
-      return;
-    }
-    reportReadFailure(filePath, error);
-    cache.set(filePath, {});
+    return 'unreadable';
   }
+  if (read.kind === 'missing') {
+    reportReadFailure(filePath, read.error);
+    cache.set(filePath, {});
+    return 'loaded';
+  }
+  if (read.kind === 'accepted') {
+    cache.set(filePath, read.contents);
+    return 'loaded';
+  }
+
+  // Read, and not a file this app takes: a crash cut it short, or something
+  // wrote over it. The last copy beside it is what the user had.
+  const backup = readAtStartup(backupPath(filePath));
+  if (backup.kind === 'unreadable') {
+    logger.error(
+      '%s could not be read at startup (%s); leaving both files as they are',
+      path.basename(backupPath(filePath)),
+      backup.code
+    );
+    return 'unreadable';
+  }
+  if (backup.kind === 'accepted') {
+    logger.warn(
+      '%s could not be read: restored the last good copy from its backup',
+      path.basename(filePath)
+    );
+    cache.set(filePath, backup.contents);
+    // Written back over the broken file once, so the next save starts from
+    // what the user had rather than from the defaults. The backup itself is
+    // left alone: the file being replaced does not parse.
+    writerFor(filePath).schedule();
+    return 'loaded';
+  }
+  if (read.error !== undefined) reportReadFailure(filePath, read.error);
+  else logger.warn('Config file does not contain an object');
+  cache.set(filePath, {});
+  return 'loaded';
 };
 
 /** Reads config.json once, before anything can ask for a setting. */
-export const loadConfigFileAtStartup = (): void => loadDataFileAtStartup();
+export const loadConfigFileAtStartup = (): StartupLoadResult =>
+  loadDataFileAtStartup();
 
 // Files read or written before they were loaded. A programming error, said
 // once per file rather than on every access.

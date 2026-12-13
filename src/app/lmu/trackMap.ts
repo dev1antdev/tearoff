@@ -1,7 +1,8 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { LmuTrackMap } from '@irdashies/types';
-import { writeFileAtomically } from '../storage/storage';
+import { isJsonObject, writeFileAtomically } from '../storage/storage';
+import logger from '../logger';
 import bundledTrackMaps from './lmu-track-maps.json';
 
 const WIDTH = 1920;
@@ -522,35 +523,106 @@ const isTrackMap = (value: unknown): value is LmuTrackMap => {
   );
 };
 
+const parseStored = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isJsonObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Saves of one maps file, one at a time.
+ *
+ * A bridge rebuilt while LMU runs has its own storage for the same file, and
+ * the old one can still be finishing a save; a read-merge-write from each
+ * could lose one of them. Keyed by path, shared by every instance.
+ */
+const saveQueues = new Map<string, Promise<void>>();
+
 export class LmuTrackMapStorage {
   constructor(private readonly filePath: string) {}
 
   async load(trackName: string): Promise<LmuTrackMap | null> {
     try {
-      const data = JSON.parse(
-        await fsp.readFile(this.filePath, 'utf8')
-      ) as Record<string, unknown>;
+      const data = await this.readStored();
       return isTrackMap(data[trackName]) ? data[trackName] : null;
-    } catch {
+    } catch (error) {
+      logger.warn(
+        'Could not read %s; no stored map for %s',
+        path.basename(this.filePath),
+        trackName,
+        error
+      );
       return null;
     }
   }
 
   async save(trackName: string, map: LmuTrackMap): Promise<void> {
-    let data: Record<string, LmuTrackMap>;
+    const previous = saveQueues.get(this.filePath) ?? Promise.resolve();
+    const operation = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const data = await this.readStored();
+        data[trackName] = map;
+        await writeFileAtomically(this.filePath, JSON.stringify(data));
+      });
+    const tail = operation.catch(() => undefined);
+    saveQueues.set(this.filePath, tail);
     try {
-      const parsed: unknown = JSON.parse(
-        await fsp.readFile(this.filePath, 'utf8')
-      );
-      data =
-        parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-          ? (parsed as Record<string, LmuTrackMap>)
-          : {};
-    } catch {
-      data = {};
+      await operation;
+    } finally {
+      if (saveQueues.get(this.filePath) === tail) {
+        saveQueues.delete(this.filePath);
+      }
     }
-    data[trackName] = map;
-    await writeFileAtomically(this.filePath, JSON.stringify(data));
+  }
+
+  /**
+   * The whole file, as it can be trusted: the file itself, else the last good
+   * copy beside it, else nothing.
+   *
+   * Only a file that is not there is "nothing". A file that exists but cannot
+   * be read is unknown, and the caller must not write over it -- a virus
+   * scanner holding it for a moment would otherwise cost every map saved
+   * before.
+   */
+  private async readStored(): Promise<Record<string, unknown>> {
+    let text: string;
+    try {
+      text = await fsp.readFile(this.filePath, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return {};
+      throw error;
+    }
+    const stored = parseStored(text);
+    if (stored) return stored;
+
+    let backupText: string;
+    try {
+      backupText = await fsp.readFile(`${this.filePath}.bak`, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+      logger.warn(
+        '%s could not be read and has no good copy; starting over',
+        path.basename(this.filePath)
+      );
+      return {};
+    }
+    const recovered = parseStored(backupText);
+    if (!recovered) {
+      logger.warn(
+        '%s could not be read and has no good copy; starting over',
+        path.basename(this.filePath)
+      );
+      return {};
+    }
+    logger.warn(
+      '%s could not be read; using the last good copy beside it',
+      path.basename(this.filePath)
+    );
+    return recovered;
   }
 }
 

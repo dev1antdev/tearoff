@@ -7,7 +7,13 @@ import {
 import { app } from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { writeFileAtomically } from './storage';
+import {
+  readData,
+  STARTUP_READ_ATTEMPTS,
+  STARTUP_READ_RETRY_MS,
+  writeFileAtomically,
+} from './storage';
+import { storageErrorCode } from './storageStatus';
 import logger from '../logger';
 
 const getFilePath = () =>
@@ -121,54 +127,113 @@ export const normalizeDriverTagSettings = (
   };
 };
 
-const readJsonFile = async (
-  filePath: string
-): Promise<DriverTagSettings | undefined> => {
-  try {
-    return normalizeDriverTagSettings(
-      JSON.parse(await fsp.readFile(filePath, 'utf8'))
-    );
-  } catch {
-    return undefined;
+/** What one reading of a tag file found. */
+type TagFileRead =
+  | { kind: 'missing' }
+  | { kind: 'unreadable'; code: string }
+  | { kind: 'rejected' }
+  | { kind: 'accepted'; settings: DriverTagSettings };
+
+/** What this file's readers are held to, backups included. */
+const isAcceptedTags = (value: unknown): boolean =>
+  normalizeDriverTagSettings(value) !== undefined;
+
+/**
+ * Reads a tag file, giving a lock that clears in a moment the chance to.
+ *
+ * Only "no such file" is taken at its word: a file another program holds is
+ * not a file to replace with defaults, or a brief lock would cost the user
+ * every tag they had.
+ */
+const readTagsFile = async (filePath: string): Promise<TagFileRead> => {
+  let text: string | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < STARTUP_READ_ATTEMPTS; attempt += 1) {
+    try {
+      text = await fsp.readFile(filePath, 'utf8');
+      break;
+    } catch (error) {
+      lastError = error;
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        return { kind: 'missing' };
+      }
+      if (attempt < STARTUP_READ_ATTEMPTS - 1) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, STARTUP_READ_RETRY_MS)
+        );
+      }
+    }
   }
+  if (text === undefined) {
+    return { kind: 'unreadable', code: storageErrorCode(lastError) };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { kind: 'rejected' };
+  }
+  const settings = normalizeDriverTagSettings(parsed);
+  return settings ? { kind: 'accepted', settings } : { kind: 'rejected' };
 };
 
 /**
  * Tags saved before the dedicated file existed, inside `config.json`.
  *
- * Read once when `driver-tags.json` cannot be read, and not written back: the
- * settings are saved into the dedicated file the next time the editor saves.
+ * Read from the config already loaded into memory, not from disk again: after
+ * a startup recovery the good contents are in memory while the file itself is
+ * still the broken one, and reading the file would find no tags in it.
+ *
+ * Not written back: the settings are saved into the dedicated file the next
+ * time the editor saves.
  */
-const readLegacyConfig = async (): Promise<DriverTagSettings | undefined> => {
-  try {
-    const config = JSON.parse(
-      await fsp.readFile(
-        path.join(app.getPath('userData'), 'config.json'),
-        'utf8'
-      )
-    );
-    return normalizeDriverTagSettings(config?.driverTagSettings);
-  } catch {
-    return undefined;
-  }
-};
+const readLegacyConfig = (): DriverTagSettings | undefined =>
+  normalizeDriverTagSettings(readData('driverTagSettings'));
+
+/**
+ * Set when a tag file could not be read at startup. Nothing is written for
+ * the rest of the session: the file that could not be read is the one that
+ * holds the user's tags, and overwriting it would destroy them.
+ */
+let memoryOnly = false;
+let warnedMemoryOnlySave = false;
 
 const readFromDisk = async (): Promise<DriverTagSettings | undefined> => {
-  const stored = await readJsonFile(getFilePath());
-  if (stored) return stored;
+  const stored = await readTagsFile(getFilePath());
+  if (stored.kind === 'accepted') return stored.settings;
+  if (stored.kind === 'unreadable') {
+    memoryOnly = true;
+    logger.error(
+      'driver-tags.json could not be read at startup (%s); tags are kept in memory only this session',
+      stored.code
+    );
+    return undefined;
+  }
   // A file cut short by a crash is not an empty list of tags: the previous
   // copy beside it is what the user had.
-  const recovered = await readJsonFile(`${getFilePath()}.bak`);
-  if (recovered) {
+  const recovered = await readTagsFile(`${getFilePath()}.bak`);
+  if (recovered.kind === 'accepted') {
     logger.warn(
       'driver-tags.json could not be read: restored the last good copy'
     );
     try {
-      await writeFileAtomically(getFilePath(), JSON.stringify(recovered));
+      await writeFileAtomically(
+        getFilePath(),
+        JSON.stringify(recovered.settings),
+        isAcceptedTags
+      );
     } catch (error) {
       logger.warn('Could not rewrite driver-tags.json', error);
     }
-    return recovered;
+    return recovered.settings;
+  }
+  if (recovered.kind === 'unreadable') {
+    memoryOnly = true;
+    logger.error(
+      'driver-tags.json.bak could not be read at startup (%s); tags are kept in memory only this session',
+      recovered.code
+    );
+    return undefined;
   }
   return readLegacyConfig();
 };
@@ -196,5 +261,21 @@ export const saveDriverTagSettings = async (
 ): Promise<void> => {
   cache = settings;
   loaded = true;
-  await writeFileAtomically(getFilePath(), JSON.stringify(settings));
+  if (memoryOnly) {
+    // The edit is applied in memory, and the IPC handler publishes it to the
+    // overlays after this resolves, so the session behaves; it is simply not
+    // written over a file that could not be read.
+    if (!warnedMemoryOnlySave) {
+      warnedMemoryOnlySave = true;
+      logger.warn(
+        'driver-tags.json was not read at startup, so it is not written; tag changes last until Tearoff closes'
+      );
+    }
+    return;
+  }
+  await writeFileAtomically(
+    getFilePath(),
+    JSON.stringify(settings),
+    isAcceptedTags
+  );
 };
