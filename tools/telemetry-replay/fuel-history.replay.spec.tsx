@@ -10,7 +10,7 @@ import type {
 import { FuelProjectionProcessor } from '../../src/app/processors/FuelProjectionProcessor';
 import { FuelHistory } from '../../src/frontend/components/FuelCalculator/widgets/FuelHistory';
 import { useFuelCalculation } from '../../src/frontend/components/FuelCalculator/useFuelCalculation';
-import { useFuelStore } from '../../src/frontend/components/FuelCalculator/FuelStore';
+import { useFuelStore } from '@irdashies/context';
 import { defaultFuelCalculatorSettings } from '../../src/frontend/components/FuelCalculator/defaults';
 import metadata from '../../test-data/telemetry/ai-race-10min.json';
 import golden from '../../test-data/telemetry/ai-race-10min.golden.json';

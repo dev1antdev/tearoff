@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFuelProjectionSnapshot } from '@irdashies/context';
 import { sessionLapLimit } from '@irdashies/shared';
 import { TIMED_SESSION_LAPS } from '@irdashies/types';
-import { useFuelStore, selectLapHistorySize } from './FuelStore';
+import { selectLapHistorySize, useFuelStore } from '@irdashies/context';
 import type { FuelCalculation, FuelCalculatorSettings } from './types';
 import { useFuelLogger } from './useFuelLogger';
 import {

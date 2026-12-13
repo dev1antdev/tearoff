@@ -6,7 +6,10 @@ import { useFuelCalculation } from './useFuelCalculation';
 import { demoFuelData } from './demoData';
 
 const mode = vi.hoisted(() => ({ isDemoMode: true }));
-vi.mock('@irdashies/context', () => ({ useDashboard: () => mode }));
+vi.mock('@irdashies/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@irdashies/context')>()),
+  useDashboard: () => mode,
+}));
 vi.mock('./useFuelCalculation', () => ({
   useFuelCalculation: vi.fn(() => null),
 }));

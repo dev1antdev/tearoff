@@ -5,7 +5,7 @@ import { useSessionStore } from '../SessionStore/SessionStore';
 import { useTelemetryStore } from '../TelemetryStore/TelemetryStore';
 import { useLapTimesStore } from '../LapTimesStore/LapTimesStore';
 import { usePitLapStore } from '../PitLapStore/PitLapStore';
-import { useFuelStore } from '../../components/FuelCalculator/FuelStore';
+import { useFuelStore } from '../FuelStore/FuelStore';
 import { useLapTraceStore } from '../LapTraceStore/LapTraceStore';
 import { useReplayContextStore } from '../ReplayContextStore/ReplayContextStore';
 import { useTopSpeedStore } from '../CarSpeedStore/TopSpeedStore';

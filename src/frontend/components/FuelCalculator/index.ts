@@ -4,5 +4,4 @@
 
 export * from './types';
 export * from './useFuelCalculation';
-export * from './FuelStore';
 export { FuelCalculator } from './FuelCalculator';
