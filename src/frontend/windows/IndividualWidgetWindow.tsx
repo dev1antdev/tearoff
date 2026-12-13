@@ -15,6 +15,7 @@ import {
 } from '@irdashies/context';
 import { WidgetScale } from '@irdashies/domain/widgetPresentation/WidgetScale';
 import { widgetUpdaterNeeds } from '@irdashies/domain/widgetUpdaterNeeds';
+import { useOverlayMotion } from '@irdashies/domain/motion/useOverlayMotion';
 import { getWidget } from '../WidgetIndex';
 import { ErrorBoundary } from '../components/ErrorBoundary/ErrorBoundary';
 import { HideUIWrapper } from '../components/HideUIWrapper/HideUIWrapper';
@@ -93,6 +94,7 @@ const IndividualWidgetContent = () => {
   });
   const widget = widgets[0];
   const { running } = useRunningState();
+  const motion = useOverlayMotion();
   useResetOnDisconnect(running);
   return (
     <>
@@ -102,7 +104,7 @@ const IndividualWidgetContent = () => {
           <LapTraceUpdater />
         </Suspense>
       )}
-      <HideUIWrapper>
+      <HideUIWrapper motion={motion}>
         <ProfileSwitchOverlay showBanner={false}>
           <ThemeManager>
             {widget && (

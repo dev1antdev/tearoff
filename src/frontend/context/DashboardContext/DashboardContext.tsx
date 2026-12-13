@@ -352,6 +352,17 @@ export const useGeneralSettings = (): GeneralSettingsType | undefined => {
 };
 
 /**
+ * The same without requiring a dashboard provider: for a component that may
+ * be rendered on its own, as a spec or a story does, and only needs a
+ * default when nobody has set one.
+ */
+export const useOptionalGeneralSettings = ():
+  GeneralSettingsType | undefined => {
+  const context = useContext(DashboardContext);
+  return context?.currentDashboard?.generalSettings;
+};
+
+/**
  * Whether widgets set to show only on track also stay up while the user
  * watches a car: the General setting "Keep Widgets On Screen While Watching".
  *

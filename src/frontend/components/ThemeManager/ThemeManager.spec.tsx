@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ThemeManager } from './ThemeManager';
-import { useGeneralSettings } from '@irdashies/context';
+import {
+  useGeneralSettings,
+  useOptionalGeneralSettings,
+} from '@irdashies/context';
 
 // Mock the hooks
 vi.mock('@irdashies/context', () => ({
   useGeneralSettings: vi.fn(),
+  useOptionalGeneralSettings: vi.fn(),
 }));
 
 describe('ThemeManager', () => {
@@ -14,6 +18,7 @@ describe('ThemeManager', () => {
 
   beforeEach(() => {
     window.location.hash = '';
+    vi.mocked(useOptionalGeneralSettings).mockReturnValue({});
   });
 
   afterEach(() => {

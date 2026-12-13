@@ -89,7 +89,11 @@ export const GeneralSettings = ({ previewMode }: GeneralSettingsProps = {}) => {
   const [settings, setSettings] = useState<GeneralSettingsType>({
     fontType: currentDashboard?.generalSettings?.fontType ?? DEFAULT_FONT_TYPE,
     fontSize: currentDashboard?.generalSettings?.fontSize ?? 'sm',
-    fontWeight: currentDashboard?.generalSettings?.fontWeight ?? 'normal',
+    fontWeight:
+      currentDashboard?.generalSettings?.fontWeight ??
+      (currentDashboard?.generalSettings?.fontType === 'lato'
+        ? 'normal'
+        : 'medium'),
     colorPalette: currentDashboard?.generalSettings?.colorPalette ?? 'default',
     highlightColor: currentDashboard?.generalSettings?.highlightColor ?? 960745,
     skipTaskbar: currentDashboard?.generalSettings?.skipTaskbar ?? true,
@@ -112,6 +116,8 @@ export const GeneralSettings = ({ previewMode }: GeneralSettingsProps = {}) => {
     enableWebServer: currentDashboard?.generalSettings?.enableWebServer ?? true,
     showWhileWatching:
       currentDashboard?.generalSettings?.showWhileWatching ?? true,
+    overlayAnimations:
+      currentDashboard?.generalSettings?.overlayAnimations !== false,
     editMode: {
       pixelDistances:
         currentDashboard?.generalSettings?.editMode?.pixelDistances ?? false,
@@ -216,7 +222,9 @@ export const GeneralSettings = ({ previewMode }: GeneralSettingsProps = {}) => {
   const resolvedFontWeight =
     settings.fontWeight && filteredWeights[settings.fontWeight]
       ? settings.fontWeight
-      : 'normal';
+      : filteredWeights.medium
+        ? 'medium'
+        : 'normal';
 
   if (settings.fontWeight != resolvedFontWeight) {
     handleFontWeightChange(resolvedFontWeight);
@@ -240,6 +248,21 @@ export const GeneralSettings = ({ previewMode }: GeneralSettingsProps = {}) => {
     const newSettings = { ...settings, highlightColor: newColor };
     setSettings(newSettings);
     updateDashboard(newSettings);
+  };
+
+  const handleOverlayAnimationsChange = (enabled: boolean) => {
+    // Read the dashboard that is open now, not the snapshot this page
+    // mounted with: the header picker switches profiles without leaving the
+    // page, and spreading a stale snapshot would carry the previous
+    // profile's settings over the new one. Only this one key is written.
+    onDashboardUpdated({
+      ...currentDashboard,
+      generalSettings: {
+        ...currentDashboard.generalSettings,
+        overlayAnimations: enabled,
+      },
+    });
+    setSettings((current) => ({ ...current, overlayAnimations: enabled }));
   };
 
   const handleSkipTaskbarChange = (enabled: boolean) => {
@@ -660,8 +683,33 @@ export const GeneralSettings = ({ previewMode }: GeneralSettingsProps = {}) => {
               </div>
             </div>
 
+            {/* Overlay Animations Setting */}
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h4
+                  id="overlay-animations-label"
+                  className="text-md font-medium text-slate-200"
+                >
+                  Animations
+                </h4>
+                <p className="text-sm text-slate-400">
+                  Fade widgets in, slide rows when places change and flash a new
+                  position or lap time. Windows&apos; setting to reduce
+                  animations turns them off as well.
+                </p>
+              </div>
+              <ToggleSwitch
+                enabled={
+                  currentDashboard?.generalSettings?.overlayAnimations !== false
+                }
+                onToggle={(checked) => handleOverlayAnimationsChange(checked)}
+                ariaLabelledBy="overlay-animations-label"
+              />
+            </div>
+
             {/* Hide from Taskbar Setting */}
             <div className="space-y-4">
+              {' '}
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <h4

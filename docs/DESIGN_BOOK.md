@@ -301,11 +301,16 @@ The display steps scale with the Font size setting too and set a line height
 of 1.
 
 Faces: Figtree by default; Lato, Noto Sans, Inter and Roboto are the driver's
-alternatives, all from Google Fonts. A profile still on Lato, the default
-before Figtree, moves to Figtree once when it loads (`redesignDefaultsApplied`);
-picking Lato afterwards sticks. The canvas widgets (the track maps, the
-Minimap, the Radar) draw their text in the overlay's face too, read with the
-palette. Weights run from light to extrabold, normal by default.
+alternatives. All five ship with the app (Fontsource packages, no request to
+Google Fonts at runtime), so a machine with no network still draws them.
+A profile still on Lato, the default before Figtree, moves to Figtree once
+when it loads (`redesignDefaultsApplied`); picking Lato afterwards sticks.
+The canvas widgets (the track maps, the Minimap, the Radar) draw their text
+in the overlay's face too, read with the palette. Weights run from light to
+extrabold. **Medium is the default**; a profile on the old Normal default
+moves once (`mediumWeightApplied`), and Lato, which has no Medium, keeps
+Normal. The value a widget exists for (`text-display-*`) is Semibold when the
+overlay is Normal or Medium, unless the widget sets a weight of its own.
 
 ### 3.6 Hierarchy, and what overlays avoid
 
@@ -325,6 +330,25 @@ at a time; a widget not redone yet may still break the first four.
   element may carry a soft glow.
 - **Thin icons** in overlays: Phosphor `weight="light"`.
 - **Our own drawings.** "You" is amber; car and tyre drawings are Tearoff's own.
+
+### 3.7 Motion
+
+Decorative motion is a small, fixed set, not a style per widget:
+
+- **Opacity and transform only.** Those stay on the compositor, and the GPU
+  process is already the app's largest CPU consumer. No layout, size, colour
+  or filter is animated.
+- **What moves.** A widget fades in when it first appears (160 ms). Hiding the
+  whole overlay with the Hide UI shortcut or a pause fades it out and back in
+  (150 ms); a widget that hides itself simply goes, since the widget decides
+  its own visibility and there is no element left to fade. Standings, Relative
+  and Timing Tower rows slide to their new places when the order changes
+  (220 ms), and a new position or last-lap time flashes once (450 ms).
+- **Never on per-frame values.** Inputs, deltas, RPM, maps and the radar draw
+  from changing data every frame; animating them would add lag and cost.
+- **One switch, and the system wins.** Settings > General > Animations turns
+  the set off; `prefers-reduced-motion: reduce` turns it off as well. Widgets
+  read it through `useOverlayMotion`.
 
 ---
 

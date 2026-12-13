@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from 'react';
+import { Fragment, useMemo, useRef } from 'react';
 import { DriverClassHeader } from './components/DriverClassHeader/DriverClassHeader';
 import { DriverInfoRow } from './components/DriverInfoRow/DriverInfoRow';
 import { SessionPanels } from './components/SessionPanels/SessionPanels';
@@ -38,6 +38,8 @@ import {
   hiddenRatingColumns,
   simulatorHasDriverRatings,
 } from '@irdashies/types';
+import { useFlipRows } from '@irdashies/domain/motion/useFlipRows';
+import { useOverlayMotion } from '@irdashies/domain/motion/useOverlayMotion';
 import { useIsSingleMake } from './hooks/useIsSingleMake';
 import { useTrackLimitsMax } from './hooks/useTrackLimitsMax';
 import { computeStintLap } from './components/DriverInfoRow/cells/lapCountUtils';
@@ -178,6 +180,20 @@ export const Standings = () => {
     }),
     isEmptyList
   );
+  // Rows slide to their new places when the order changes, unless the driver
+  // or the system has asked for no motion.
+  const tableRef = useRef<HTMLTableElement>(null);
+  const motion = useOverlayMotion();
+  const rowOrder = useMemo(
+    () =>
+      standings
+        .flatMap(([, classStandings]) =>
+          classStandings.map((result) => result.carIdx)
+        )
+        .join(','),
+    [standings]
+  );
+  useFlipRows(tableRef, rowOrder, motion);
   // See the same gate in Relative.tsx: LMU has no flair id, and its country
   // comes through lmuRating.
   const hasAnyCountryFlag = useMemo(
@@ -362,6 +378,7 @@ export const Standings = () => {
       >
         {!holding && <TitleBar titleBarSettings={settings?.titleBar} />}
         <table
+          ref={tableRef}
           className={`w-full table-auto text-sm border-separate ${tableBorderSpacing}`}
         >
           <tbody>

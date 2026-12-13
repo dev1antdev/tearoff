@@ -1,9 +1,27 @@
-@import url('https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&display=swap')
-layer(base);
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,100..900;1,100..900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,100..900;1,100..900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100..900;1,100..900&display=swap');
+/*
+ * Overlay faces ship with the app rather than loading from Google Fonts: a
+ * machine with no network, or a slow one, used to draw the overlays in the
+ * system font. The variable families are named "<Family> Variable" by
+ * Fontsource; the classes below and the canvas theme use those names.
+ */
+@import '@fontsource-variable/figtree/wght.css';
+@import '@fontsource-variable/figtree/wght-italic.css';
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/inter/wght-italic.css';
+@import '@fontsource-variable/noto-sans/wght.css';
+@import '@fontsource-variable/noto-sans/wght-italic.css';
+@import '@fontsource-variable/roboto/wght.css';
+@import '@fontsource-variable/roboto/wght-italic.css';
+@import '@fontsource/lato/100.css';
+@import '@fontsource/lato/100-italic.css';
+@import '@fontsource/lato/300.css';
+@import '@fontsource/lato/300-italic.css';
+@import '@fontsource/lato/400.css';
+@import '@fontsource/lato/400-italic.css';
+@import '@fontsource/lato/700.css';
+@import '@fontsource/lato/700-italic.css';
+@import '@fontsource/lato/900.css';
+@import '@fontsource/lato/900-italic.css';
 
 @import 'tailwindcss';
 
@@ -37,7 +55,7 @@ layer(base);
   --color-settings-hover: #343d49;
   --color-settings-boundary: #8794a6;
   --color-settings-track: #8794a6;
-  --font-sans: 'Figtree', sans-serif;
+  --font-sans: 'Figtree Variable', sans-serif;
   --color-accent-100: var(--color-blue-100);
   --color-accent-200: var(--color-blue-200);
   --color-accent-300: var(--color-blue-300);
@@ -373,19 +391,19 @@ html {
 }
 
 .overlay-window.overlay-theme-font-face-notosans {
-  font-family: 'Noto Sans', sans-serif;
+  font-family: 'Noto Sans Variable', sans-serif;
 }
 
 .overlay-window.overlay-theme-font-face-figtree {
-  font-family: 'Figtree', sans-serif;
+  font-family: 'Figtree Variable', sans-serif;
 }
 
 .overlay-window.overlay-theme-font-face-inter {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Inter Variable', sans-serif;
 }
 
 .overlay-window.overlay-theme-font-face-roboto {
-  font-family: 'Roboto', sans-serif;
+  font-family: 'Roboto Variable', sans-serif;
 }
 
 /* Theme classes for different font sizes */
@@ -460,6 +478,68 @@ html {
 }
 .overlay-theme-9xl {
   --theme-offset: 22px;
+}
+
+/* Display steps are the value a widget exists for: Semibold under a Normal or
+   Medium overlay, unless the element itself sets a weight. In the base layer,
+   so any explicit font utility on the element (a utilities layer) wins. */
+@layer base {
+  :is(.overlay-theme-font-weight-normal, .overlay-theme-font-weight-medium)
+    :is(.text-display-sm, .text-display-md, .text-display-lg) {
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+/* Decorative motion: opacity and transform only, so it stays on the compositor
+   and costs the GPU process nothing measurable (DESIGN_BOOK section 3.6). Off
+   unless `.overlay-motion` is set, which the driver's Animations setting and
+   the system's reduced-motion answer decide. */
+@keyframes value-flash {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Never a widget that is the Garage Cover, nor a container holding one:
+       one frame of transparency would show the setup screen the cover is
+       there to hide. */
+    .overlay-motion
+      .overlay-widget-body
+      > *:not([data-no-fade]):not(:has([data-garage-cover])) {
+      transition: opacity 160ms ease-out;
+    }
+
+    /* The first style the element is painted with: it fades in from here. */
+    @starting-style {
+      .overlay-motion
+        .overlay-widget-body
+        > *:not([data-no-fade]):not(:has([data-garage-cover])) {
+        opacity: 0;
+      }
+    }
+
+    .overlay-motion .overlay-flash {
+      animation: value-flash 450ms ease-out;
+    }
+  }
+}
+
+/* Unconditional, and deliberately outside `.overlay-motion`: when a cover
+   appears, motion is switched off in the same style update, and a rule that
+   needed the class would vanish exactly when it is needed. A container
+   holding a Garage Cover, and the cover itself, never fade and are opaque at
+   once — one transparent frame shows the setup screen the cover hides. */
+@layer base {
+  .overlay-widget-body > *:has([data-garage-cover]),
+  .overlay-widget-body > [data-no-fade] {
+    transition: none;
+    opacity: 1;
+  }
 }
 
 .overlay-window.overlay-theme-color-black {

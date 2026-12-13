@@ -1552,7 +1552,7 @@ TV-style overlays for iRacing streams, configured together in **Settings > Broad
   - Color themes: Choose from built-in themes or create your own custom look.
   - Highlight color: Pick a custom color that is used across all widgets to match your branding or preference.
   - Font sizes: Multiple font size options (including 2x Small, 3x Small, and Tiny for large or ultra-wide monitors) to ensure readability on any screen.
-  - Font weight: Choose between Normal, Bold, or Extra Bold text for improved readability.
+  - Font weight: from Light to Extra Bold, Medium by default; a profile on the old Normal default moves to Medium once.
 - Ease of Use
   - Configurable key bindings: Rebind shortcuts for global overlay visibility, edit layout, telemetry, layout-profile cycling, and individual widget visibility. Supports keyboard chords, controller buttons, and controller-button combos.
   - Per-widget visibility shortcuts: Show or hide individual widgets without affecting the rest of the dashboard.

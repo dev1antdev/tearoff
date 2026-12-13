@@ -14,6 +14,11 @@ declare global {
 
 interface HideUIWrapperProps {
   children: ReactNode;
+  /**
+   * Decorative motion is on: the overlay fades out and back in. Left off, the
+   * hide and the show are instant, as they always were.
+   */
+  motion?: boolean;
 }
 
 /**
@@ -40,7 +45,10 @@ interface HideUIWrapperProps {
  * read `usePaintingPaused`, which is this context and the window's own
  * visibility: the radar, the maps, the Lap Trace plot, the blind spot bars.
  */
-export const HideUIWrapper = ({ children }: HideUIWrapperProps) => {
+export const HideUIWrapper = ({
+  children,
+  motion = false,
+}: HideUIWrapperProps) => {
   const [hideUI, setHideUI] = useState(false);
 
   useEffect(() => {
@@ -50,9 +58,24 @@ export const HideUIWrapper = ({ children }: HideUIWrapperProps) => {
     return () => unsub();
   }, []);
 
+  // `visibility` flips with `opacity`; `invisible` alone leaves nothing to
+  // fade, and the transition carries the fade while the subtree stays
+  // mounted. With motion off the change is snapped: an in-flight transition
+  // would otherwise run on and show a Garage Cover through it.
+  const className = motion
+    ? `transition-[opacity,visibility] duration-150 ${hideUI ? 'invisible opacity-0' : 'opacity-100'}`
+    : hideUI
+      ? 'invisible'
+      : '';
+  const style = motion
+    ? undefined
+    : { transition: 'none', opacity: hideUI ? 0 : 1 };
+
   return (
     <OverlayHiddenContext.Provider value={hideUI}>
-      <div className={hideUI ? 'invisible' : ''}>{children}</div>
+      <div className={className} style={style}>
+        {children}
+      </div>
     </OverlayHiddenContext.Provider>
   );
 };

@@ -198,9 +198,14 @@ export const TowerRow = memo((props: TowerRowProps) => {
             data-column="position"
             className="px-1 text-center font-bold whitespace-nowrap"
           >
-            {position !== undefined && Number.isFinite(position)
-              ? position
-              : ''}
+            {position !== undefined && Number.isFinite(position) ? (
+              // A new place flashes once: the key remount restarts it.
+              <span key={position} className="overlay-flash">
+                {position}
+              </span>
+            ) : (
+              ''
+            )}
           </td>
         );
       case 'carNumber':
@@ -393,6 +398,7 @@ export const TowerRow = memo((props: TowerRowProps) => {
   return (
     <tr
       data-car={carIdx}
+      data-flip-key={String(carIdx)}
       data-own={isOwn ? 'true' : undefined}
       className={[
         // Two lines with the team under the name, one without.

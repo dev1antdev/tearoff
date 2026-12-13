@@ -741,6 +741,69 @@ describe('dashboards', () => {
       expect(result.generalSettings?.fontType).toBe('figtree');
     });
 
+    describe('moving the default weight to Medium', () => {
+      it('moves a profile on the old Normal default once', () => {
+        const result = withDashboardDefaults({
+          widgets: [],
+          generalSettings: { fontWeight: 'normal' },
+        });
+
+        expect(result.generalSettings).toMatchObject({
+          fontWeight: 'medium',
+          mediumWeightApplied: true,
+        });
+        expect(withDashboardDefaults(result)).toEqual(result);
+      });
+
+      it('gives a profile with no weight Medium', () => {
+        const result = withDashboardDefaults({ widgets: [] });
+
+        expect(result.generalSettings?.fontWeight).toBe('medium');
+        expect(result.generalSettings?.mediumWeightApplied).toBe(true);
+      });
+
+      it('keeps a weight the driver picked and marks the profile moved', () => {
+        const result = withDashboardDefaults({
+          widgets: [],
+          generalSettings: { fontWeight: 'bold' },
+        });
+
+        expect(result.generalSettings).toMatchObject({
+          fontWeight: 'bold',
+          mediumWeightApplied: true,
+        });
+      });
+
+      it('keeps Normal on Lato, which has no Medium', () => {
+        const result = withDashboardDefaults({
+          widgets: [],
+          generalSettings: {
+            fontType: 'lato',
+            redesignDefaultsApplied: true,
+            fontWeight: 'normal',
+          },
+        });
+
+        expect(result.generalSettings).toMatchObject({
+          fontType: 'lato',
+          fontWeight: 'normal',
+          mediumWeightApplied: true,
+        });
+      });
+
+      it('keeps Normal picked after the move', () => {
+        const result = withDashboardDefaults({
+          widgets: [],
+          generalSettings: {
+            mediumWeightApplied: true,
+            fontWeight: 'normal',
+          },
+        });
+
+        expect(result.generalSettings?.fontWeight).toBe('normal');
+      });
+    });
+
     const filledConfig = {
       stylingOptions: {
         driverPosition: { background: true },

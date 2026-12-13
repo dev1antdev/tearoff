@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { DriverInfoRow } from './components/DriverInfoRow/DriverInfoRow';
 import {
   useDrivingState,
@@ -37,6 +37,8 @@ import { FlagContour } from '@irdashies/utils/FlagContour';
 import { flagLabelType, flagWidgetLabel } from '@irdashies/domain/flags';
 import { getFlagColor } from '@irdashies/utils/getFlagColor';
 import { getFlagContourStyle } from '@irdashies/utils/getFlagContourStyle';
+import { useFlipRows } from '@irdashies/domain/motion/useFlipRows';
+import { useOverlayMotion } from '@irdashies/domain/motion/useOverlayMotion';
 
 /** The relative widget: the cars just ahead of and behind the focus car. */
 export const Relative = () => {
@@ -419,6 +421,16 @@ export const Relative = () => {
     pitExitAfterSF,
   ]);
 
+  // Rows slide to their new places when the order changes, unless the driver
+  // or the system has asked for no motion.
+  const tableRef = useRef<HTMLTableElement>(null);
+  const motion = useOverlayMotion();
+  const rowOrder = useMemo(
+    () => rows.map((row) => String(row.key ?? '')).join(','),
+    [rows]
+  );
+  useFlipRows(tableRef, rowOrder, motion);
+
   if (!isSessionVisible) return <></>;
 
   // Show only when on track: driving, or watching a car that is out of its
@@ -452,6 +464,7 @@ export const Relative = () => {
       >
         <TitleBar titleBarSettings={settings?.titleBar} />
         <table
+          ref={tableRef}
           className={`w-full table-auto text-sm border-separate ${tableBorderSpacing}`}
         >
           <tbody>{rows}</tbody>

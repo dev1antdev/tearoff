@@ -22,8 +22,9 @@ export const defaultDashboard: {
   generalSettings: {
     fontType: DEFAULT_FONT_TYPE,
     redesignDefaultsApplied: true,
+    mediumWeightApplied: true,
     fontSize: 'sm',
-    fontWeight: 'normal',
+    fontWeight: 'medium',
     colorPalette: 'black',
     showOnlyWhenOnTrack: true,
     showWhileWatching: true,
